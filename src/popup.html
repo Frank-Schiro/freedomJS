@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>freedomJS</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <img src="icons/icon48.png" alt="freedomJS" width="22" height="22">
+      <h1>freedomJS</h1>
+    </div>
+    <button id="toggleAddBtn" class="ghost hidden">+ Add another site</button>
+  </header>
+
+  <!-- Shown when current tab's domain is already registered -->
+  <section id="currentSiteCard" class="card current-card hidden">
+    <div class="card-top">
+      <div>
+        <div class="label-sm">Current Website</div>
+        <div id="currentOrigin" class="origin-lg"></div>
+      </div>
+      <span id="currentBadge" class="badge"></span>
+    </div>
+    <div id="currentTtl" class="ttl-lg"></div>
+    <div class="btn-row">
+      <button id="curAdd1h" class="btn-time">+1h</button>
+      <button id="curAdd24h" class="btn-time">+24h</button>
+      <button id="curToggle" class="btn-warn">Disable</button>
+      <button id="curDelete" class="btn-danger">Delete</button>
+    </div>
+  </section>
+
+  <!-- Shown when current tab's domain is not yet registered (or when "+ Add another site" is toggled) -->
+  <section id="addSiteCard" class="card">
+    <div class="label-sm">Register Website (24h default)</div>
+    <div class="field">
+      <label for="originInput">Website Domain</label>
+      <input id="originInput" type="url" placeholder="https://example.com" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="tokenInput">Website Token</label>
+      <input id="tokenInput" type="text" placeholder="Paste token from website" autocomplete="off" spellcheck="false">
+    </div>
+    <button id="addBtn" class="primary full">Add Website (24h)</button>
+  </section>
+
+  <div id="feedback" class="feedback" role="status"></div>
+
+  <section class="table-section">
+    <div class="section-header">
+      <h2>Configured Sites</h2>
+      <span id="siteCount" class="pill">0</span>
+    </div>
+    <div id="emptyState" class="empty hidden">No websites configured yet.</div>
+    <table id="sitesTable" class="sites-table hidden">
+      <thead>
+        <tr>
+          <th>Website</th>
+          <th>Time Left</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="sitesBody"></tbody>
+    </table>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>

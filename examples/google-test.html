@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>freedomJS — Google Iframe Test</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    header {
+      padding: 10px 14px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .badge {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge.ok { background: #064e3b; color: #34d399; }
+    .badge.off { background: #7f1d1d; color: #fca5a5; }
+    input[type="text"] {
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 13px;
+    }
+    #pairingToken { width: 220px; font-family: monospace; font-size: 11px; }
+    #queryInput { width: 240px; }
+    button {
+      padding: 7px 12px;
+      border: none;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .primary { background: #4f46e5; color: #fff; }
+    .primary:hover { background: #4338ca; }
+    .secondary { background: #334155; color: #f1f5f9; }
+    .secondary:hover { background: #475569; }
+    #status { font-size: 12px; color: #94a3b8; }
+    iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>freedomJS Test</strong>
+    <span id="connBadge" class="badge off">Not Connected</span>
+    <input id="pairingToken" type="text" readonly title="Paste this into the freedomJS popup">
+    <button id="copyTokenBtn" class="secondary">Copy Token</button>
+    <button id="pingBtn" class="secondary">Check Connection</button>
+    <button id="reloadFrameBtn" class="secondary">Reload Google Iframe</button>
+    <input id="queryInput" type="text" value="freedomJS iframe automation works!" placeholder="Text to type into Google">
+    <button id="typeBtn" class="primary">Type into Google Search</button>
+    <span id="status"></span>
+  </header>
+
+  <iframe id="googleFrame" src="https://www.google.com" title="Google"></iframe>
+
+  <script>
+    const TOKEN_STORAGE_KEY = 'freedomjs_demo_secret';
+    let secret = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!secret) {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      secret = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(TOKEN_STORAGE_KEY, secret);
+    }
+
+    const tokenEl = document.getElementById('pairingToken');
+    const connBadge = document.getElementById('connBadge');
+    const statusEl = document.getElementById('status');
+    const frame = document.getElementById('googleFrame');
+    const queryInput = document.getElementById('queryInput');
+
+    tokenEl.value = secret;
+
+    let reqSeq = 0;
+    const pending = new Map();
+
+    window.addEventListener('message', event => {
+      if (event.source !== window) return;
+      const msg = event.data;
+      if (!msg) return;
+      if (msg.channel === 'FREEDOMJS_READY') {
+        checkConnection();
+        return;
+      }
+      if (msg.channel === 'FREEDOMJS_RES' && pending.has(msg.id)) {
+        const { resolve, timer } = pending.get(msg.id);
+        clearTimeout(timer);
+        pending.delete(msg.id);
+        resolve(msg);
+      }
+    });
+
+    function freedomRequest(body, timeoutMs = 6000) {
+      return new Promise(resolve => {
+        const id = `req-${++reqSeq}`;
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          resolve({ ok: false, error: 'No response from freedomJS (is it installed & paired?)' });
+        }, timeoutMs);
+        pending.set(id, { resolve, timer });
+        window.postMessage(
+          { channel: 'FREEDOMJS_REQ', id, token: secret, ...body },
+          window.location.origin
+        );
+      });
+    }
+
+    async function checkConnection() {
+      const res = await freedomRequest({ command: 'PING' }, 1500);
+      if (res.ok && res.connected) {
+        const hrs = Math.max(0, (res.expiresAt - Date.now()) / 3600000).toFixed(1);
+        connBadge.textContent = `Connected (${hrs}h left)`;
+        connBadge.className = 'badge ok';
+        statusEl.textContent = '';
+      } else {
+        connBadge.textContent = 'Not Connected';
+        connBadge.className = 'badge off';
+        statusEl.textContent = res.error || '';
+      }
+      return res;
+    }
+
+    document.getElementById('copyTokenBtn').addEventListener('click', async () => {
+      await navigator.clipboard.writeText(secret);
+      statusEl.textContent = 'Token copied — click the freedomJS toolbar icon and paste it';
+    });
+
+    document.getElementById('pingBtn').addEventListener('click', checkConnection);
+
+    document.getElementById('reloadFrameBtn').addEventListener('click', () => {
+      frame.src = 'https://www.google.com/?t=' + Date.now();
+    });
+
+    document.getElementById('typeBtn').addEventListener('click', async () => {
+      statusEl.textContent = 'Typing into Google iframe…';
+      const res = await freedomRequest({
+        command: 'IFRAME_ACTION',
+        iframeUrl: 'google.com',
+        action: 'type',
+        selector: 'textarea[name="q"], input[name="q"]',
+        text: queryInput.value,
+        delay: 25
+      }, 15000);
+      if (res.ok) {
+        statusEl.textContent = `Typed into Google search bar: "${res.value}"`;
+      } else {
+        statusEl.textContent = `Error: ${res.error}`;
+      }
+    });
+
+    setTimeout(checkConnection, 400);
+  </script>
+</body>
+</html>

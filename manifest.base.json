@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "freedomJS",
+  "version": "1.0.0",
+  "description": "Token-authorized iframe framing and script automation with 24-hour expiration.",
+  "permissions": [
+    "storage",
+    "declarativeNetRequest",
+    "scripting",
+    "webNavigation",
+    "alarms",
+    "tabs"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "action": {
+    "default_title": "freedomJS",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
