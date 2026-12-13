@@ -530,14 +530,17 @@ async function runIframeAction(cmd) {
       // 1. Try <label> matching text
       const labels = [...scope.querySelectorAll('label')].filter(l => clean(l.textContent).toLowerCase().includes(needle));
       for (const l of labels) {
-        if (l.control) return [l.control];
-        const forId = l.getAttribute('for');
-        if (forId) {
-          const target = d.getElementById(forId);
-          if (target) return [target];
+        let target = l.control || null;
+        if (!target) {
+          const forId = l.getAttribute('for');
+          if (forId) target = d.getElementById(forId);
         }
-        const nested = l.querySelector(spec.selector || 'input, textarea, select, [role="combobox"], [role="textbox"]');
-        if (nested) return [nested];
+        if (!target) {
+          target = l.querySelector(spec.selector || 'input, textarea, select, [role="combobox"], [role="textbox"]');
+        }
+        if (target && (!spec.visible || isVisible(target))) {
+          return [target];
+        }
       }
       // 2. Try <fieldset><legend> matching text
       const fieldsets = [...scope.querySelectorAll('fieldset')].filter(fs => {

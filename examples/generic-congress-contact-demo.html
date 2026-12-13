@@ -380,13 +380,17 @@
             <label for="profZip">ZIP Code</label>
             <input id="profZip" type="text" value="95113">
           </div>
+          <div class="field-group">
+            <label for="profZip4">ZIP+4 (optional)</label>
+            <input id="profZip4" type="text" value="0000" maxlength="4">
+          </div>
           <div class="field-group full">
             <label for="profEmail">Email</label>
             <input id="profEmail" type="email" value="alex.testperson@example.com">
           </div>
           <div class="field-group full">
             <label for="profPhone">Phone</label>
-            <input id="profPhone" type="text" value="555-019-2834">
+            <input id="profPhone" type="text" value="202-555-0192">
           </div>
           <div class="field-group">
             <label for="profTopic">Issue / Topic (optional)</label>
@@ -471,7 +475,7 @@
       },
       degette: {
         name: 'Rep. Diana DeGette (CO-01 · Denver City & County Bldg)',
-        url: 'https://degette.house.gov/address_authentication?form=/contact',
+        url: 'https://degette.house.gov/address_authentication?form=/contact/e-mail-diana',
         address: { street: '1437 Bannock St', address2: 'Suite 100', city: 'Denver', state: 'CO', zip: '80202' }
       },
       williams: {
@@ -596,6 +600,7 @@
         stateCode: getStateCode(rawState),
         stateName: getStateFullName(rawState),
         zip: profileInputs.zip.value.trim(),
+        zip4: document.getElementById('profZip4')?.value.trim() || '0000',
         email: profileInputs.email.value.trim(),
         phone: profileInputs.phone.value.trim(),
         phoneType: profileInputs.phoneType.value.trim(),
@@ -887,12 +892,13 @@
       return null;
     }
 
-    // Find the first matching candidate spec in the active frame
-    async function findFirstCandidate(target, candidates) {
+    // Find the first matching candidate spec in the active frame (optionally scoped to contact form)
+    async function findFirstCandidate(target, candidates, formScope) {
       for (const spec of candidates) {
         if (abortRun) return null;
-        const res = await frameAction(target, { action: 'exists', ...spec }, 2500);
-        if (res.ok && res.exists) return spec;
+        const scoped = formScope && !spec.within ? { within: formScope, ...spec } : spec;
+        const res = await frameAction(target, { action: 'exists', ...scoped }, 2500);
+        if (res.ok && res.exists) return scoped;
       }
       return null;
     }
@@ -976,8 +982,101 @@
       { selector: 'input[id*="wizard-next" i], button[id*="wizard-next" i], input[name*="wizard_next" i]', visible: true },
       { selector: 'button, a[role="button"], [role="button"]', text: 'Next Page', visible: true },
       { selector: 'button, a[role="button"], [role="button"]', text: 'Next Step', visible: true },
+      { selector: 'button, a[role="button"], [role="button"]', text: 'Next', visible: true },
       { selector: 'button, a[role="button"], [role="button"]', text: 'Continue', visible: true }
     ];
+
+    const MAX_WIZARD_PAGES = 6;
+
+    // Generic selector for visible, user-fillable non-radio controls inside a contact form
+    // (excludes hidden/submit/button/reset/image/search/radio/disabled/readonly/CAPTCHA/Select2-search)
+    const NON_RADIO_CONTROL_SELECTOR = [
+      'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="search"]):not([type="radio"]):not([disabled]):not([readonly]):not([name*="captcha" i]):not([id*="captcha" i]):not([name*="honeypot" i]):not([role="searchbox"]):not(.select2-search__field):not([aria-hidden="true"])',
+      'select:not([disabled]):not([aria-hidden="true"])',
+      'textarea:not([disabled]):not([readonly]):not([name*="captcha" i]):not([id*="captcha" i]):not([aria-hidden="true"])'
+    ].join(', ');
+
+    const RADIO_CONTROL_SELECTOR = 'input[type="radio"]:not([disabled]):not([aria-hidden="true"])';
+    const INVALID_CONTROL_SELECTOR = 'input:invalid:not([type="hidden"]):not([disabled]), select:invalid:not([disabled]), textarea:invalid:not([disabled])';
+
+    // Candidate scopes to isolate the actual contact <form> from header search / footer newsletter forms
+    const CONTACT_FORM_SCOPES = [
+      'form[id*="webform" i]',
+      'form[class*="webform" i]',
+      'form.wpcf7-form',
+      'form[id*="writeyourrep" i]',
+      'form[action*="writeyourrep" i]',
+      'form[id*="contact" i]',
+      'form[class*="contact" i]',
+      'form[action*="contact" i]',
+      'main form:not([role="search"]):not([id*="search" i]):not([class*="search" i]):not([action*="search" i])',
+      'form:not([role="search"]):not([id*="search" i]):not([class*="search" i]):not([action*="search" i]):not([id*="newsletter" i]):not([class*="newsletter" i])',
+      'main'
+    ];
+
+    async function detectContactFormScope(target) {
+      for (const scopeSel of CONTACT_FORM_SCOPES) {
+        if (abortRun) return undefined;
+        const res = await frameAction(target, {
+          action: 'exists',
+          within: scopeSel,
+          selector: `${NON_RADIO_CONTROL_SELECTOR}, ${RADIO_CONTROL_SELECTOR}`,
+          visible: true
+        }, 2500);
+        if (res.ok && res.exists) return scopeSel;
+      }
+      return undefined;
+    }
+
+    // Generic boolean-only extra-field detector using existing `exists` + `index`:
+    // Returns { hasExtra: true, reason } iff there are more visible controls on the page than we filled,
+    // an unhandled radio group, a failed fill, or an HTML5 :invalid required control.
+    async function checkExtraOrUnfilledFields(target, formScope, { nonRadioFilled, radioGroupsFilled, failedCount }) {
+      if (failedCount > 0) {
+        return { hasExtra: true, reason: `${failedCount} matched field(s) failed to fill/verify` };
+      }
+
+      const scopeArg = formScope ? { within: formScope } : {};
+
+      // 1. Count check: does a visible non-radio control exist at 0-based index === nonRadioFilled?
+      //    If yes, total visible controls >= nonRadioFilled + 1 > expected!
+      const moreNonRadio = await frameAction(target, {
+        action: 'exists',
+        ...scopeArg,
+        selector: NON_RADIO_CONTROL_SELECTOR,
+        visible: true,
+        index: nonRadioFilled
+      }, 3000);
+      if (moreNonRadio.ok && moreNonRadio.exists) {
+        return { hasExtra: true, reason: `More than ${nonRadioFilled} visible form field(s) on this page` };
+      }
+
+      // 2. Unhandled radio group check (when we didn't handle any radio group on this page)
+      if (radioGroupsFilled === 0) {
+        const extraRadio = await frameAction(target, {
+          action: 'exists',
+          ...scopeArg,
+          selector: RADIO_CONTROL_SELECTOR,
+          visible: true
+        }, 2500);
+        if (extraRadio.ok && extraRadio.exists) {
+          return { hasExtra: true, reason: 'Unhandled radio button group detected on this page' };
+        }
+      }
+
+      // 3. Native HTML5 :invalid required field check
+      const invalidCheck = await frameAction(target, {
+        action: 'exists',
+        ...scopeArg,
+        selector: INVALID_CONTROL_SELECTOR,
+        visible: true
+      }, 2500);
+      if (invalidCheck.ok && invalidCheck.exists) {
+        return { hasExtra: true, reason: 'Required (:invalid) field still unfilled' };
+      }
+
+      return { hasExtra: false, reason: '' };
+    }
 
     // Stage 2: Generic Logical Field Definitions (ordered multi-strategy cascade)
     function buildFieldSpecs(profile) {
@@ -1066,11 +1165,13 @@
             { labelText: 'Address Line 1', visible: true },
             { labelText: 'Address 1', visible: true },
             { labelText: 'Street', visible: true },
+            { selector: 'input[name$="[address]" i]', visible: true },
             { selector: 'input[name*="address_line1" i]', visible: true },
             { selector: 'input[name*="address1" i]', visible: true },
             { selector: 'input[name*="street" i]', visible: true },
             { selector: 'input[autocomplete="street-address"]', visible: true },
-            { selector: 'input[autocomplete="address-line1"]', visible: true }
+            { selector: 'input[autocomplete="address-line1"]', visible: true },
+            { labelText: 'Address', visible: true }
           ]
         },
         {
@@ -1124,9 +1225,21 @@
             { labelText: 'ZIP Code', visible: true },
             { labelText: 'Zip', visible: true },
             { labelText: 'Postal Code', visible: true },
-            { selector: 'input[name*="zip" i]', visible: true },
+            { selector: 'input[name*="zip5" i], input[id*="zip5" i]', visible: true },
+            { selector: 'input[name*="zip" i]:not([name*="zip4" i])', visible: true },
             { selector: 'input[name*="postal" i]', visible: true },
             { selector: 'input[autocomplete="postal-code"]', visible: true }
+          ]
+        },
+        {
+          key: 'zip4',
+          label: 'ZIP+4',
+          kind: 'text',
+          value: profile.zip4,
+          candidates: [
+            { selector: 'input[name*="zip4" i], input[id*="zip4" i]', visible: true },
+            { labelText: 'ZIP+4', visible: true },
+            { labelText: '+4', visible: true }
           ]
         },
         {
@@ -1213,8 +1326,8 @@
             { labelText: 'Require a response', visible: true },
             { labelText: 'Response requested', visible: true },
             { selector: 'select[name*="response" i], select[id*="response" i]', visible: true },
-            { selector: 'input[type="radio"][name*="response" i]', visible: true },
-            { selector: 'input[type="checkbox"][name*="response" i]', visible: true }
+            { selector: 'input[type="radio"][name*="response" i], input[type="radio"][name*="reply" i]', visible: true },
+            { selector: 'input[type="checkbox"][name*="response" i], input[type="checkbox"][id*="response" i]', visible: true }
           ]
         },
         {
@@ -1247,13 +1360,14 @@
           kind: 'text',
           value: profile.message,
           candidates: [
-            { labelText: 'Message', visible: true },
-            { labelText: 'Comments', visible: true },
+            { selector: 'textarea[name*="message" i]:not([name*="captcha" i])', visible: true },
+            { selector: 'textarea[name*="comment" i]:not([name*="captcha" i])', visible: true },
+            { selector: 'textarea[name*="body" i]:not([name*="captcha" i])', visible: true },
+            { labelText: 'Text of Message', visible: true },
             { labelText: 'Your Message', visible: true },
-            { selector: 'textarea[name*="message" i]', visible: true },
-            { selector: 'textarea[name*="comment" i]', visible: true },
-            { selector: 'textarea[name*="body" i]', visible: true },
-            { selector: 'textarea', visible: true }
+            { labelText: 'Comments', visible: true },
+            { selector: 'textarea:not([name*="captcha" i]):not([id*="captcha" i])', visible: true },
+            { labelText: 'Message', visible: true }
           ]
         }
       ];
@@ -1274,10 +1388,27 @@
         // 1. Try <select> by value/label
         const selRes = await frameAction(target, { action: 'select', ...spec, value, label: value }, 5000);
         if (selRes.ok) return { ok: true, method: 'select' };
-        // 2. Try matching radio button by labelText / value inside the same fieldset or document
-        const radioCandidates = wantYes
-          ? [{ selector: 'input[type="radio"][value*="yes" i], input[type="radio"][value="1"]', visible: true }, { labelText: 'Yes', visible: true }]
-          : [{ selector: 'input[type="radio"][value*="no" i], input[type="radio"][value="0"]', visible: true }, { labelText: 'No', visible: true }];
+        // 2. Try matching radio button scoped to the matched labelText / fieldset / formScope first
+        const baseScope = spec.within ? { within: spec.within } : {};
+        const radioCandidates = [];
+        if (spec.labelText) {
+          radioCandidates.push({
+            ...baseScope,
+            labelText: spec.labelText,
+            selector: wantYes
+              ? 'input[type="radio"][value*="yes" i], input[type="radio"][value="1"], input[type="radio"][value*="respond" i]'
+              : 'input[type="radio"][value*="no" i], input[type="radio"][value="0"], input[type="radio"][value*="comment" i]',
+            visible: true
+          });
+        }
+        radioCandidates.push(
+          wantYes
+            ? { ...baseScope, selector: 'input[type="radio"][value*="yes" i], input[type="radio"][value="1"], input[type="radio"][value*="respond" i]', visible: true }
+            : { ...baseScope, selector: 'input[type="radio"][value*="no" i], input[type="radio"][value="0"], input[type="radio"][value*="comment" i]', visible: true },
+          wantYes
+            ? { ...baseScope, labelText: 'Yes', visible: true }
+            : { ...baseScope, labelText: 'No', visible: true }
+        );
         for (const rc of radioCandidates) {
           const rChk = await frameAction(target, { action: 'check', ...rc, checked: true }, 4000);
           if (rChk.ok) return { ok: true, method: 'radio' };
@@ -1294,6 +1425,18 @@
           const selRes = await frameAction(target, { action: 'select', ...spec, label: choice, value: choice }, 5000);
           if (selRes.ok) return { ok: true, method: `select (${choice})` };
         }
+        // Custom React / Indigov popup dropdown fallback (click trigger -> click option)
+        await frameAction(target, { action: 'click', ...spec, synthetic: true }, 4000);
+        await sleep(350);
+        for (const choice of choices) {
+          const optClick = await frameAction(target, {
+            action: 'click',
+            selector: '[role="option"], [role="menuitem"], [role="listbox"] li, [role="listbox"] button, [role="listbox"] > div, li[class*="option" i], button[class*="option" i]',
+            text: choice,
+            visible: true
+          }, 3000);
+          if (optClick.ok) return { ok: true, method: `custom-dropdown (${choice})` };
+        }
         const ssRes = await frameAction(target, { action: 'searchSelect', ...spec, value: choices[0] || 'Other', timeoutMs: 4000 }, 8000);
         if (ssRes.ok) return { ok: true, method: 'searchSelect' };
         return { ok: false, error: 'topic option not matched' };
@@ -1309,6 +1452,10 @@
         } else {
           attempts.push({ value });
           if (labelValue) attempts.push({ label: labelValue });
+          const stripped = String(value || '').replace(/\.+$/, '');
+          if (stripped && stripped !== value) {
+            attempts.push({ value: stripped, label: stripped });
+          }
         }
 
         for (const att of attempts) {
@@ -1325,7 +1472,21 @@
           }
         }
 
-        // Fallback 1: ARIA / Select2 / Workday searchable combobox
+        // Fallback 1: Custom React / Indigov popup dropdown (click trigger -> click matching option)
+        await frameAction(target, { action: 'click', ...spec, synthetic: true }, 4000);
+        await sleep(350);
+        const optChoices = [...new Set([labelValue, value, String(value || '').replace(/\.+$/, '')].filter(Boolean))];
+        for (const ch of optChoices) {
+          const optClick = await frameAction(target, {
+            action: 'click',
+            selector: '[role="option"], [role="menuitem"], [role="listbox"] li, [role="listbox"] button, [role="listbox"] > div, li[class*="option" i], button[class*="option" i]',
+            text: ch,
+            visible: true
+          }, 3000);
+          if (optClick.ok) return { ok: true, method: 'custom-dropdown' };
+        }
+
+        // Fallback 2: ARIA / Select2 / Workday searchable combobox
         const searchQuery = labelValue || value;
         const ssRes = await frameAction(target, {
           action: 'searchSelect',
@@ -1337,7 +1498,7 @@
           return { ok: true, method: 'searchSelect' };
         }
 
-        // Fallback 2: Maybe this site uses a plain <input> for Suffix / State / Phone Type
+        // Fallback 3: Maybe this site uses a plain <input> for Suffix / State / Phone Type
         const fillRes = await frameAction(target, {
           action: 'fill',
           ...spec,
@@ -1362,6 +1523,17 @@
       if (!fillRes.ok) {
         return { ok: false, error: fillRes.error || 'fill failed' };
       }
+      if (extra.key === 'street') {
+        await sleep(500);
+        const pacExists = await frameAction(target, { action: 'exists', selector: '.pac-item', visible: true }, 2000);
+        if (pacExists.ok && pacExists.exists) {
+          await frameAction(target, { action: 'click', selector: '.pac-item', text: extra.city || value, visible: true, synthetic: true }, 3000)
+            .then(async r => {
+              if (!r.ok) await frameAction(target, { action: 'click', selector: '.pac-item', visible: true, synthetic: true }, 3000);
+            });
+          return { ok: true, method: 'fill+autocomplete' };
+        }
+      }
       const verRes = await frameAction(target, {
         action: 'verify',
         ...spec,
@@ -1373,10 +1545,12 @@
       return { ok: false, error: 'verify mismatch' };
     }
 
-    async function hasContactFormFields(target) {
+    async function hasContactFormFields(target, formScope) {
+      const scopeArg = formScope ? { within: formScope } : {};
       // Fast single-round-trip CSS probe first (critical during Page 1 -> Page 2 navigation polling)
       const fastFirst = await frameAction(target, {
         action: 'exists',
+        ...scopeArg,
         selector: '#edit-honorific-2, #edit-first-name-2, input[name*="first_name" i], input[name*="firstname" i]',
         visible: true
       }, 2500);
@@ -1385,6 +1559,7 @@
       }
       const fastEmailMsg = await frameAction(target, {
         action: 'exists',
+        ...scopeArg,
         selector: 'input[type="email"], input[name*="email" i], textarea[name*="message" i], textarea[name*="comment" i]',
         visible: true
       }, 2500);
@@ -1395,10 +1570,28 @@
       const firstCandidates = [{ labelText: 'First Name', visible: true }];
       const emailCandidates = [{ labelText: 'Email', visible: true }];
       const msgCandidates = [{ labelText: 'Message', visible: true }];
-      const hasFirst = Boolean(await findFirstCandidate(target, firstCandidates));
-      const hasEmail = Boolean(await findFirstCandidate(target, emailCandidates));
-      const hasMsg = Boolean(await findFirstCandidate(target, msgCandidates));
+      const hasFirst = Boolean(await findFirstCandidate(target, firstCandidates, formScope));
+      const hasEmail = Boolean(await findFirstCandidate(target, emailCandidates, formScope));
+      const hasMsg = Boolean(await findFirstCandidate(target, msgCandidates, formScope));
       return { hasFirst, hasEmail, hasMsg };
+    }
+
+    async function dismissWelcomeOverlay(target) {
+      const closeCandidates = [
+        { selector: 'button[aria-label="Close"], button[aria-label="Close modal" i]', visible: true },
+        { selector: '[role="dialog"] button[aria-label*="close" i], [role="dialog"] [class*="close" i]', visible: true },
+        { selector: '[class*="modal" i] button[aria-label*="close" i], [class*="popup" i] button[aria-label*="close" i]', visible: true },
+        { selector: '[class*="welcome" i] button, [id*="welcome" i] button', text: 'Close', visible: true }
+      ];
+      for (const spec of closeCandidates) {
+        const ex = await frameAction(target, { action: 'exists', ...spec }, 2000);
+        if (ex.ok && ex.exists) {
+          await frameAction(target, { action: 'click', ...spec }, 3000);
+          await sleep(400);
+          return true;
+        }
+      }
+      return false;
     }
 
     async function runCaptchaCheck(target, stageLabel) {
@@ -1431,18 +1624,22 @@
       return { ok: false, aborted: true };
     }
 
-    async function runFieldPass(target, profile, delay, alreadyFilledKeys, passLabel) {
+    async function runFieldPass(target, profile, delay, alreadyFilledKeys, formScope, passLabel) {
       const specs = buildFieldSpecs(profile);
-      let passFilled = 0;
+      let filledCount = 0;
+      let nonRadioFilled = 0;
+      let radioGroupsFilled = 0;
+      let failedCount = 0;
+      let anchorSpec = null;
 
       for (const field of specs) {
         if (abortRun) break;
         if (alreadyFilledKeys.has(field.key)) continue;
         if (!field.value) continue;
 
-        const matchedSpec = await findFirstCandidate(target, field.candidates);
+        const matchedSpec = await findFirstCandidate(target, field.candidates, formScope);
         if (!matchedSpec) {
-          if (passLabel === 'Pass 1') {
+          if (passLabel === 'Page 1') {
             addStepLog(field.label, field.value, 'skipped', 'Not on this page (skipped)');
           }
           continue;
@@ -1458,21 +1655,25 @@
           field.value,
           field.labelValue,
           delay,
-          { fallbacks: field.fallbacks, checked: field.checked }
+          { fallbacks: field.fallbacks, checked: field.checked, key: field.key, city: profile.city }
         );
 
         if (res.ok) {
-          passFilled++;
+          filledCount++;
+          if (res.method === 'radio') radioGroupsFilled++;
+          else nonRadioFilled++;
+          if (!anchorSpec) anchorSpec = matchedSpec;
           alreadyFilledKeys.add(field.key);
           updateStepLog(li, 'done', `Filled & verified ✓ (${res.method})`);
         } else {
+          failedCount++;
           updateStepLog(li, 'warn', `Needs manual input (${res.error || 'failed'})`);
         }
 
         await humanPause(getFieldPauseMs(delay), 250);
       }
 
-      return passFilled;
+      return { filledCount, nonRadioFilled, radioGroupsFilled, failedCount, anchorSpec };
     }
 
     async function openManualHandoff(target, title, message, continueLabel = 'Done') {
@@ -1497,7 +1698,7 @@
     }
 
     // -------------------------------------------------------------------------
-    // Main Orchestrator: Frame Discovery -> Stage 1 -> Stage 2 -> Stage 3
+    // Main Orchestrator: Frame Discovery -> Stage 1 -> Multi-Page Wizard Loop
     // -------------------------------------------------------------------------
     async function runGenericAutoFill() {
       if (isRunning) return;
@@ -1532,16 +1733,65 @@
         updateStepLog(frameLi, 'done', `Resolved frameId=${target.frameId} (${target.host || 'subframe'}) ✓`);
         progressText.textContent = 'Frame ready';
 
+        // Dismiss optional welcome/cookie overlay if blocking the form
+        await dismissWelcomeOverlay(target);
+
         // Stage 1: Optional Address Lookup Gate
         addStepLog('Stage 1 · Address Lookup Gate', 'Auto-detect & advance if present', 'stage', 'Checking page type…');
-        const contactPresence = await hasContactFormFields(target);
-        const gateStreet = await findFirstCandidate(target, ADDRESS_GATE_FIELDS[0].candidates);
-        const gateZip = await findFirstCandidate(target, ADDRESS_GATE_FIELDS[3].candidates);
-        const gateBtn = await findFirstCandidate(target, GATE_NEXT_BUTTON_CANDIDATES);
+        const gateScope = await detectContactFormScope(target);
+        const contactPresence = await hasContactFormFields(target, gateScope);
+        const gateStreet = await findFirstCandidate(target, ADDRESS_GATE_FIELDS[0].candidates, gateScope);
+        const gateZip = await findFirstCandidate(target, ADDRESS_GATE_FIELDS[3].candidates, gateScope);
+        const gateBtn = await findFirstCandidate(target, GATE_NEXT_BUTTON_CANDIDATES, gateScope);
 
         const isAddressGate = Boolean((gateStreet || gateZip) && gateBtn && !contactPresence.hasFirst && !contactPresence.hasEmail);
+        const isAutocompleteGate = Boolean(!isAddressGate && gateStreet && !contactPresence.hasFirst && !contactPresence.hasEmail);
 
-        if (isAddressGate) {
+        if (isAutocompleteGate) {
+          const gateLog = addStepLog('Autocomplete Address Gate', 'Filling Google Places district lookup', 'running', 'Stage 1 active…');
+          const fullAddr = [profile.street, profile.city, profile.stateCode, profile.zip].filter(Boolean).join(', ');
+          const fLi = addStepLog('Gate · Address Lookup', fullAddr, 'running', 'Typing full address…');
+          await frameAction(target, { action: 'scroll', ...gateStreet, block: 'center' }, 4000);
+          await frameAction(target, { action: 'fill', ...gateStreet, value: fullAddr, delay }, 20000);
+          await sleep(800);
+          const pacExists = await frameAction(target, { action: 'exists', selector: '.pac-item', visible: true }, 3000);
+          if (pacExists.ok && pacExists.exists) {
+            await frameAction(target, { action: 'click', selector: '.pac-item', text: profile.city || profile.street, visible: true, synthetic: true }, 4000)
+              .then(async r => {
+                if (!r.ok) await frameAction(target, { action: 'click', selector: '.pac-item', visible: true, synthetic: true }, 4000);
+              });
+            await sleep(300);
+            await frameAction(target, { action: 'pressKey', ...gateStreet, key: 'ArrowDown' }, 2000);
+            await sleep(200);
+            await frameAction(target, { action: 'pressKey', ...gateStreet, key: 'Enter' }, 2000);
+          }
+          updateStepLog(fLi, 'done', 'Selected autocomplete suggestion ✓');
+
+          let advanced = false;
+          const gateDeadline = Date.now() + 14000;
+          while (Date.now() < gateDeadline && !abortRun) {
+            await sleep(600);
+            const nextScope = await detectContactFormScope(target);
+            const check = await hasContactFormFields(target, nextScope);
+            if (check.hasFirst || check.hasEmail || check.hasMsg) {
+              advanced = true;
+              break;
+            }
+          }
+          if (advanced) {
+            updateStepLog(gateLog, 'done', 'District validated — contact form revealed ✓');
+            await humanPause(900, 250);
+          } else {
+            updateStepLog(gateLog, 'warn', 'Did not reveal form — handing off to manualStep');
+            const handoff = await openManualHandoff(
+              target,
+              'Complete Address Lookup',
+              'Please select your address from the dropdown to validate your district, then click Done.',
+              'Done'
+            );
+            if (!handoff.ok || abortRun) return;
+          }
+        } else if (isAddressGate) {
           const gateLog = addStepLog('Address Gate Detected', 'Filling address lookup fields', 'running', 'Stage 1 active…');
           statusEl.textContent = 'Stage 1: Address lookup gate detected — filling…';
 
@@ -1550,10 +1800,10 @@
             const val = gf.key === 'state' ? profile.stateCode : profile[gf.key];
             const lblVal = gf.key === 'state' ? profile.stateName : val;
             if (!val) continue;
-            const spec = await findFirstCandidate(target, gf.candidates);
+            const spec = await findFirstCandidate(target, gf.candidates, gateScope);
             if (!spec) continue;
             const fLi = addStepLog(gf.label, val, 'running', 'Filling…');
-            const res = await fillMatchedField(target, spec, gf.kind, val, lblVal, delay);
+            const res = await fillMatchedField(target, spec, gf.kind, val, lblVal, delay, { key: gf.key, city: profile.city });
             if (res.ok) {
               updateStepLog(fLi, 'done', `Filled & verified ✓ (${res.method})`);
             } else {
@@ -1581,7 +1831,8 @@
               await sleep(600);
               const refreshed = await discoverActiveFrame(3000);
               if (refreshed) target = refreshed;
-              const check = await hasContactFormFields(target);
+              const nextScope = await detectContactFormScope(target);
+              const check = await hasContactFormFields(target, nextScope);
               if (check.hasFirst || check.hasEmail || check.hasMsg) {
                 advanced = true;
                 break;
@@ -1596,7 +1847,7 @@
             updateStepLog(gateLog, 'done', 'Address gate completed ✓');
             await humanPause(1200, 300);
           } else {
-            updateStepLog(clickLi, 'warn', 'Did not advance within 8s — handing off to manualStep');
+            updateStepLog(clickLi, 'warn', 'Did not advance within 16s — handing off to manualStep');
             updateStepLog(gateLog, 'warn', 'Manual address lookup required');
             const handoff = await openManualHandoff(
               target,
@@ -1614,132 +1865,194 @@
 
         if (abortRun) return;
 
-        // Stage 2: Generic Field Discovery & Filling (Pass 1)
-        addStepLog('Stage 2 · Generic Field Filling', 'Multi-strategy labelText + CSS cascade', 'stage', 'Pass 1…');
-        progressText.textContent = 'Stage 2 · Pass 1';
-        const pass1Count = await runFieldPass(target, profile, delay, filledKeys, 'Pass 1');
-        totalFilled += pass1Count;
-        progressText.textContent = `${totalFilled} fields filled`;
+        // Stage 2 & 3: Bounded Multi-Page Wizard Loop (handles 1-page to N-page wizards, never auto-submits)
+        let pagesVisited = 0;
+        let manualHandoffNeeded = false;
 
-        if (abortRun) return;
+        for (let pageNum = 1; pageNum <= MAX_WIZARD_PAGES; pageNum++) {
+          if (abortRun) return;
+          pagesVisited = pageNum;
+          const pageLabel = `Page ${pageNum}`;
 
-        // If fewer than 2 fields matched on Pass 1, hand off immediately for unusual/bespoke forms
-        if (pass1Count < 2) {
-          addStepLog('Low Field Match', `Only ${pass1Count} field(s) matched`, 'warn', 'Triggering manualStep handoff');
-          await openManualHandoff(
-            target,
-            'Review & Complete Remaining Fields',
-            `Auto-filled ${totalFilled} field(s). This form appears to use a custom layout — please fill any remaining fields and review (do not submit fake test data), then click Done.`,
-            'Done'
+          addStepLog(`Stage 2 · ${pageLabel} Field Filling`, 'Multi-strategy labelText + CSS cascade', 'stage', `${pageLabel}…`);
+          progressText.textContent = `${pageLabel} · Filling`;
+
+          const formScope = await detectContactFormScope(target);
+          const pass = await runFieldPass(target, profile, delay, filledKeys, formScope, pageLabel);
+          totalFilled += pass.filledCount;
+          progressText.textContent = `${totalFilled} fields filled (${pageLabel})`;
+
+          if (abortRun) return;
+
+          // Generic extra-field / unfilled-field check (strictly boolean via `exists` + `index`)
+          const extraLi = addStepLog(
+            `${pageLabel} · Extra Field Check`,
+            formScope ? `within: ${formScope}` : 'frame-wide form controls',
+            'running',
+            'Counting visible controls…'
           );
-          statusEl.textContent = `Finished (${totalFilled} auto-filled, manual handoff complete).`;
-          return;
-        }
+          const extraCheck = await checkExtraOrUnfilledFields(target, formScope, pass);
+          if (extraCheck.hasExtra) {
+            updateStepLog(extraLi, 'warn', extraCheck.reason);
+          } else {
+            updateStepLog(extraLi, 'done', `No extra/unfilled fields (${pass.filledCount} filled) ✓`);
+          }
 
-        // Stage 3: CAPTCHA + Wizard Next Page + Pass 2 + Human-in-the-Loop
-        addStepLog('Stage 3 · CAPTCHA, Wizard & Review', 'Never clicks final Submit / Send', 'stage', 'Checking CAPTCHA & wizard…');
-        const cap1 = await runCaptchaCheck(target, 'CAPTCHA Check');
-        if (cap1.aborted || abortRun) return;
+          // CAPTCHA check on current page
+          const cap = await runCaptchaCheck(target, `${pageLabel} · CAPTCHA Check`);
+          if (cap.aborted || abortRun) return;
 
-        // Check for safe multi-page wizard "Next Page" / "Continue" button
-        const wizNext = await findFirstCandidate(target, WIZARD_NEXT_CANDIDATES);
-        if (wizNext && !abortRun) {
-          const wizLi = addStepLog('Wizard Next Page', 'Advancing to next form page (not final submit)', 'running', 'Clicking Next Page…');
-          statusEl.textContent = 'Stage 3: Clicking wizard Next Page…';
-          const hadEmailBefore = filledKeys.has('email');
-          const hadP1Probe = await frameAction(target, {
-            action: 'exists',
-            selector: '#edit-honorific-2, #edit-first-name-2',
-            visible: true
-          }, 2500);
-          const wasDrupalP1 = Boolean(hadP1Probe.ok && hadP1Probe.exists);
+          // Check for safe multi-page wizard "Next Page" / "Continue" button (never matches Submit/Send)
+          const wizNext = (await findFirstCandidate(target, WIZARD_NEXT_CANDIDATES, formScope))
+            || (formScope ? await findFirstCandidate(target, WIZARD_NEXT_CANDIDATES) : null);
+
+          if (!wizNext) {
+            addStepLog(`${pageLabel} · Wizard Check`, 'Final form page reached', 'done', 'No Next Page button ✓');
+            if (extraCheck.hasExtra || (pageNum === 1 && totalFilled < 2)) {
+              manualHandoffNeeded = true;
+              const reasonText = extraCheck.hasExtra
+                ? extraCheck.reason
+                : `Only ${totalFilled} field(s) matched on Page 1`;
+              progressText.textContent = `${totalFilled} filled · Extra fields`;
+              const handoff = await openManualHandoff(
+                target,
+                'Complete Remaining Fields',
+                `Auto-filled ${totalFilled} field(s). Detected remaining fields (${reasonText}) — please complete them and review (do not submit fake test data), then click Done.`,
+                'Done'
+              );
+              if (handoff.ok) {
+                statusEl.textContent = `Done! Auto-filled ${totalFilled} field(s) + extra fields completed (not submitted).`;
+                progressText.textContent = `Done · ${totalFilled} filled`;
+              }
+            }
+            break;
+          }
+
+          // More pages than expected?
+          if (pageNum >= MAX_WIZARD_PAGES) {
+            manualHandoffNeeded = true;
+            addStepLog('Wizard Page Limit', `More than ${MAX_WIZARD_PAGES} pages detected`, 'warn', 'Handing off to manualStep');
+            const handoff = await openManualHandoff(
+              target,
+              'More Pages Than Expected',
+              `Completed ${MAX_WIZARD_PAGES} wizard pages (${totalFilled} fields filled), but another Next button is still present. Please finish remaining pages (do not submit fake test data), then click Done.`,
+              'Done'
+            );
+            if (handoff.ok) {
+              statusEl.textContent = `Done! Auto-filled ${totalFilled} field(s) across ${MAX_WIZARD_PAGES}+ pages (not submitted).`;
+              progressText.textContent = `Done · ${totalFilled} filled`;
+            }
+            break;
+          }
+
+          // On intermediate pages, only pause for manualStep if extra/unfilled fields exist on this page
+          if (extraCheck.hasExtra) {
+            const preNextHandoff = await openManualHandoff(
+              target,
+              `${pageLabel} · Complete Extra Fields`,
+              `Auto-filled ${pass.filledCount} field(s) on ${pageLabel}, but extra/unfilled fields were detected (${extraCheck.reason}). Please fill them before advancing, then click Done.`,
+              'Done'
+            );
+            if (!preNextHandoff.ok || abortRun) return;
+          }
+
+          // Advance to next wizard page
+          const wizLi = addStepLog(`${pageLabel} · Wizard Next`, 'Advancing to next form page (not final submit)', 'running', 'Clicking Next…');
+          statusEl.textContent = `${pageLabel}: clicking wizard Next…`;
 
           await humanPause(700, 250);
           await frameAction(target, { action: 'scroll', ...wizNext, block: 'center' }, 4000);
           const clickRes = await frameAction(target, { action: 'click', ...wizNext }, 10000);
-          if (clickRes.ok) {
-            updateStepLog(wizLi, 'running', 'Waiting for Page 2 to finish loading…');
-            await sleep(1500);
-            const p2Selector = hadEmailBefore
-              ? 'textarea:not([name*="captcha" i]), select[name*="issue" i], select[name*="topic" i], input[name*="subject" i]'
-              : 'input[type="email"], input[name*="email" i], textarea:not([name*="captcha" i]), select[name*="issue" i], select[name*="topic" i], input[name*="subject" i]';
-            let wizAdvanced = false;
-            let bouncedToGate = false;
-            const p2Deadline = Date.now() + 14000;
-            while (Date.now() < p2Deadline && !abortRun) {
-              await sleep(600);
-              const refreshed = await discoverActiveFrame(3000);
-              if (refreshed) target = refreshed;
-              const p2Probe = await frameAction(target, {
-                action: 'exists',
-                selector: p2Selector,
-                visible: true
-              }, 2500);
-              if (p2Probe.ok && p2Probe.exists) {
+
+          if (!clickRes.ok) {
+            updateStepLog(wizLi, 'warn', clickRes.error || 'Could not click Next Page');
+            manualHandoffNeeded = true;
+            await openManualHandoff(
+              target,
+              `Advance ${pageLabel}`,
+              `Could not click Next on ${pageLabel}. Please advance manually and click Done.`,
+              'Done'
+            );
+            break;
+          }
+
+          updateStepLog(wizLi, 'running', `Waiting for Page ${pageNum + 1} to load…`);
+          await sleep(1500);
+
+          let wizAdvanced = false;
+          let bouncedToGate = false;
+          const nextDeadline = Date.now() + 14000;
+          while (Date.now() < nextDeadline && !abortRun) {
+            await sleep(600);
+            const refreshed = await discoverActiveFrame(3000);
+            if (refreshed) target = refreshed;
+
+            // Check for bounce back to address gate
+            const gateBounce = await frameAction(target, {
+              action: 'exists',
+              selector: '#edit-address-lookup-address-line1, input[name*="address_lookup" i]',
+              visible: true
+            }, 2500);
+            if (gateBounce.ok && gateBounce.exists) {
+              bouncedToGate = true;
+              break;
+            }
+
+            // Generic transition check 1: did the anchor field filled on this page disappear?
+            if (pass.anchorSpec) {
+              const anchorStill = await frameAction(target, { action: 'exists', ...pass.anchorSpec }, 2500);
+              if (anchorStill.ok && !anchorStill.exists) {
                 wizAdvanced = true;
                 break;
               }
-              if (wasDrupalP1) {
-                const stillP1 = await frameAction(target, {
-                  action: 'exists',
-                  selector: '#edit-honorific-2, #edit-first-name-2',
-                  visible: true
-                }, 2500);
-                if (stillP1.ok && !stillP1.exists) {
-                  const gateBounce = await frameAction(target, {
-                    action: 'exists',
-                    selector: '#edit-address-lookup-address-line1, input[name*="address_lookup" i]',
-                    visible: true
-                  }, 2500);
-                  if (gateBounce.ok && gateBounce.exists) {
-                    bouncedToGate = true;
-                  } else {
-                    wizAdvanced = true;
-                  }
-                  break;
-                }
-              }
             }
-            if (bouncedToGate) {
-              updateStepLog(wizLi, 'warn', 'Bounced back to address gate (session cookie not preserved)');
-            } else if (wizAdvanced) {
-              updateStepLog(wizLi, 'done', 'Advanced to next wizard page ✓');
-            } else {
-              updateStepLog(wizLi, 'warn', 'Did not detect Page 2 within 14s — review in manualStep');
-            }
-            await humanPause(800, 250);
 
-            if (!abortRun && wizAdvanced) {
-              addStepLog('Stage 2 · Pass 2 (Wizard Page)', 'Filling newly revealed fields', 'stage', 'Pass 2…');
-              const pass2Count = await runFieldPass(target, profile, delay, filledKeys, 'Pass 2');
-              totalFilled += pass2Count;
-              progressText.textContent = `${totalFilled} fields filled`;
-
-              if (!abortRun) {
-                const cap2 = await runCaptchaCheck(target, 'CAPTCHA Check (Page 2)');
-                if (cap2.aborted || abortRun) return;
-              }
+            // Generic transition check 2: did the clicked Next button disappear (e.g. final page reached)?
+            const nextStill = await frameAction(target, { action: 'exists', ...wizNext }, 2500);
+            if (nextStill.ok && !nextStill.exists) {
+              wizAdvanced = true;
+              break;
             }
-          } else {
-            updateStepLog(wizLi, 'warn', clickRes.error || 'Could not click Next Page');
           }
-        } else {
-          addStepLog('Wizard Next Page', 'Single-page or final page reached', 'skipped', 'No Next Page button (skipped)');
+
+          if (bouncedToGate) {
+            updateStepLog(wizLi, 'warn', 'Bounced back to address gate (session cookie not preserved)');
+            manualHandoffNeeded = true;
+            await openManualHandoff(
+              target,
+              'Session Reset Detected',
+              'The form bounced back to the address gate. Please review or complete manually, then click Done.',
+              'Done'
+            );
+            break;
+          }
+
+          if (!wizAdvanced) {
+            updateStepLog(wizLi, 'warn', `Did not detect Page ${pageNum + 1} within 14s — handing off to manualStep`);
+            manualHandoffNeeded = true;
+            await openManualHandoff(
+              target,
+              `Page ${pageNum} Did Not Advance`,
+              `Clicked Next on ${pageLabel}, but the page did not change (there may be a validation error or extra required field). Please review and click Done.`,
+              'Done'
+            );
+            break;
+          }
+
+          updateStepLog(wizLi, 'done', `Advanced to Page ${pageNum + 1} ✓`);
+          await humanPause(900, 250);
         }
 
         if (abortRun) return;
 
-        // Always finish with manualStep human-in-the-loop handoff (never auto-submitting!)
-        progressText.textContent = `${totalFilled} filled · Review`;
-        const finalHandoff = await openManualHandoff(
-          target,
-          'Review & Complete Remaining Fields',
-          `Auto-filled ${totalFilled} field(s) using generic write-only actions. Please fill any rep-specific fields (such as Issue Topic or Response Requested) and review the form. Do NOT submit fake test data — click Done when ready.`,
-          'Done'
-        );
-
-        if (finalHandoff.ok) {
-          statusEl.textContent = `Done! Auto-filled ${totalFilled} field(s) + user review complete (not submitted).`;
+        if (!manualHandoffNeeded) {
+          addStepLog(
+            'All Fields Complete',
+            `${totalFilled} field(s) filled across ${pagesVisited} page(s)`,
+            'done',
+            'No extra fields detected — ready for review (not auto-submitted) ✓'
+          );
+          statusEl.textContent = `Done! Auto-filled ${totalFilled} field(s) across ${pagesVisited} page(s) — no extra fields detected (not submitted).`;
           progressText.textContent = `Done · ${totalFilled} filled`;
         }
       } finally {
