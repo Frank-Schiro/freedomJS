@@ -23,6 +23,13 @@
     });
   });
 
+  chrome.runtime.onMessage.addListener(msg => {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.channel === 'FREEDOMJS_CAPTCHA_EVENT' || msg.channel === 'FREEDOMJS_MANUAL_EVENT') {
+      window.postMessage(msg, window.location.origin);
+    }
+  });
+
   // Notify the page that freedomJS bridge is ready
   window.postMessage({ channel: 'FREEDOMJS_READY' }, window.location.origin);
 })();

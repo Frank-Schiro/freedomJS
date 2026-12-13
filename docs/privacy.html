@@ -92,7 +92,7 @@
       <section class="policy-card">
         <h2>3. Write-Only Return Contract (No Page Scraping)</h2>
         <p>
-          freedomJS enforces a strict write-only boundary for cross-origin iframe automation. All 13 bundled DOM commands return <strong>booleans only</strong> (such as <code>{ ok: true }</code> or <code>{ ok: true, matched: true }</code>) and never return page text, HTML, cookies, or input values to the calling website.
+          freedomJS enforces a strict write-only boundary for cross-origin iframe automation. All 16 bundled DOM commands return <strong>booleans, match counts, or static provider enums only</strong> (such as <code>{ ok: true }</code>, <code>{ ok: true, exists: true, count: 2 }</code>, <code>{ ok: true, matched: true }</code>, or <code>{ ok: true, solved: true }</code>) and never return page text, HTML, cookies, CAPTCHA tokens, or input values to the calling website.
         </p>
       </section>
 
@@ -101,7 +101,8 @@
         <ul>
           <li><code>storage</code>: Store your approved origins, tokens, allowlists, and expiration times locally.</li>
           <li><code>declarativeNetRequest</code>: Strip <code>X-Frame-Options</code> and <code>CSP</code> subframe headers strictly for active, user-approved origins and their allowed target domains.</li>
-          <li><code>scripting</code> &amp; <code>webNavigation</code>: Inject the message bridge on approved origins and execute the 13 static bundled DOM actions inside allowlisted subframes.</li>
+          <li><code>webRequest</code>, <code>cookies</code> &amp; (Firefox-only) <code>webRequestBlocking</code>: Relax <code>SameSite=Strict</code>/<code>Lax</code> HTTPS session cookies to <code>SameSite=None; Secure</code> strictly on active allowlisted iframe domains so multi-page forms do not lose session state. Cookie values are never read, logged, stored, or returned to any website.</li>
+          <li><code>scripting</code> &amp; <code>webNavigation</code>: Inject the message bridge on approved origins and execute the 16 static bundled DOM actions inside allowlisted subframes.</li>
           <li><code>alarms</code>: Automatically expire sites after their TTL and clean up network rules and scripts.</li>
           <li><code>tabs</code>: Detect the active tab&rsquo;s origin in the toolbar popup and deliver connection approval results.</li>
           <li><code>&lt;all_urls&gt;</code>: Allow users to authorize any self-hosted or third-party website and configure arbitrary target domain allowlists. The lightweight <code>connect.js</code> listener performs no DOM reading and only responds to explicit user clicks to open the approval modal.</li>

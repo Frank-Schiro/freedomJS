@@ -12,6 +12,9 @@ const DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-
 
 let lastConnectByOrigin = {};
 let openApprovalWindowId = null;
+let activeAllowlistCache = []; // flat list of normalized domains from active sites (non-empty allowlists)
+let activeAllowlistLoaded = false;
+const cookieRewriteInFlight = new Set();
 
 function configFingerprint(token, allowlist) {
   return JSON.stringify({
@@ -135,6 +138,12 @@ async function syncActiveSites() {
   const sites = await getSites();
   const now = Date.now();
   const active = Object.values(sites).filter(s => isSiteActive(s, now));
+
+  // Refresh allowlist cache for SameSite cookie relaxation (only domains explicitly allowlisted)
+  activeAllowlistCache = [...new Set(
+    active.flatMap(s => (Array.isArray(s.allowlist) ? s.allowlist : []))
+  )];
+  activeAllowlistLoaded = true;
 
   // 1. Per-site scoped header-stripping rules
   const existingRules = await ext.declarativeNetRequest.getDynamicRules();
@@ -518,17 +527,24 @@ async function runIframeAction(cmd) {
 
     if (spec.labelText) {
       const needle = clean(spec.labelText).toLowerCase();
-      // 1. Try <label> matching text
+      // 1. Try <label> matching text (collect all unique matches for count & index pagination)
       const labels = [...scope.querySelectorAll('label')].filter(l => clean(l.textContent).toLowerCase().includes(needle));
+      const matched = [];
       for (const l of labels) {
-        if (l.control) return [l.control];
-        const forId = l.getAttribute('for');
-        if (forId) {
-          const target = d.getElementById(forId);
-          if (target) return [target];
+        let target = l.control || null;
+        if (!target) {
+          const forId = l.getAttribute('for');
+          if (forId) target = d.getElementById(forId);
         }
-        const nested = l.querySelector(spec.selector || 'input, textarea, select, [role="combobox"], [role="textbox"]');
-        if (nested) return [nested];
+        if (!target) {
+          target = l.querySelector(spec.selector || 'input, textarea, select, [role="combobox"], [role="textbox"]');
+        }
+        if (target && (!spec.selector || target.matches(spec.selector)) && (!spec.visible || isVisible(target))) {
+          if (!matched.includes(target)) matched.push(target);
+        }
+      }
+      if (matched.length > 0) {
+        return matched;
       }
       // 2. Try <fieldset><legend> matching text
       const fieldsets = [...scope.querySelectorAll('fieldset')].filter(fs => {
@@ -563,10 +579,11 @@ async function runIframeAction(cmd) {
 
   const action = cmd.action;
 
-  // 1. exists
+  // 1. exists (returns boolean existence at index + total match count for pagination/ambiguity checks)
   if (action === 'exists') {
-    const el = resolveOne(cmd);
-    return { ok: true, exists: Boolean(el) };
+    const nodes = resolveAll(cmd);
+    const idx = typeof cmd.index === 'number' && cmd.index >= 0 ? cmd.index : 0;
+    return { ok: true, exists: Boolean(nodes[idx]), count: nodes.length };
   }
 
   // 2. waitFor
@@ -803,11 +820,17 @@ async function runIframeAction(cmd) {
     const el = (cmd.selector || cmd.labelText || cmd.text) ? resolveOne(cmd) : (d.activeElement || d.body);
     if (!el) return { ok: false };
     const key = String(cmd.key || 'Enter');
+    const KEY_CODES = {
+      Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Space: 32, ' ': 32,
+      ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46
+    };
+    const keyCode = KEY_CODES[key] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+    const evInit = { key, code: key === ' ' ? 'Space' : key, keyCode, which: keyCode, bubbles: true, cancelable: true };
     el.focus?.();
-    el.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-    el.dispatchEvent(new w.KeyboardEvent('keypress', { key, bubbles: true, cancelable: true }));
-    el.dispatchEvent(new w.KeyboardEvent('keyup', { key, bubbles: true, cancelable: true }));
-    if (key === 'Enter' && el.form) {
+    const kdOk = el.dispatchEvent(new w.KeyboardEvent('keydown', evInit));
+    el.dispatchEvent(new w.KeyboardEvent('keypress', evInit));
+    el.dispatchEvent(new w.KeyboardEvent('keyup', evInit));
+    if (key === 'Enter' && kdOk && el.form && !cmd.noSubmit) {
       el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit();
     }
     return { ok: true };
@@ -906,6 +929,846 @@ async function runIframeAction(cmd) {
   return { ok: false, error: `Action not allowed: ${action}` };
 }
 
+// Executed inside the target iframe's isolated world.
+// Static, bundled CAPTCHA detectors ported from website-workflows/scriptus/captcha_watcher.py.
+// STRICTLY BOOLEAN + STATIC PROVIDER ENUM — never returns token values, page text, or HTML.
+function detectCaptchaInFrame(customSelector) {
+  const frameHidden = window.innerWidth === 0 || window.innerHeight === 0;
+
+  const isVisibleEl = el => {
+    if (!el) return false;
+    const s = getComputedStyle(el);
+    if (s.display === 'none' || s.visibility === 'hidden' || parseFloat(s.opacity) === 0) {
+      return false;
+    }
+    if (frameHidden) {
+      // Host page hid the iframe (display:none / 0x0); skip known off-screen placeholders.
+      const src = (el.src || '').toLowerCase();
+      const title = (el.title || '').toLowerCase();
+      if (src.includes('#frame=challenge') || src.includes('size=invisible') || title.includes('badge')) {
+        return false;
+      }
+      return true;
+    }
+    const r = el.getBoundingClientRect();
+    if (r.width < 50 || r.height < 50 || r.bottom <= 0 || r.right <= 0) return false;
+    if (typeof el.checkVisibility === 'function') {
+      return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+    }
+    return true;
+  };
+
+  const detectors = [
+    {
+      provider: 'hcaptcha',
+      selector: 'iframe[src*="hcaptcha.com"], iframe[title*="hCaptcha" i]',
+      extraFilter: () => true,
+      isSolved: () =>
+        [...document.querySelectorAll('[name="h-captcha-response"]')].some(
+          e => Boolean(e.value && e.value.trim().length > 0)
+        )
+    },
+    {
+      provider: 'recaptcha',
+      selector: 'iframe[src*="recaptcha" i]',
+      extraFilter: el => {
+        const src = (el.src || '').toLowerCase();
+        const title = (el.title || '').toLowerCase();
+        return !src.includes('hcaptcha.com') && !src.includes('size=invisible') && !title.includes('badge');
+      },
+      isSolved: () => {
+        const e = document.querySelector('textarea[name="g-recaptcha-response"]');
+        return Boolean(e && e.value && e.value.trim().length > 0);
+      }
+    },
+    {
+      provider: 'turnstile',
+      selector: 'iframe[src*="challenges.cloudflare.com"]',
+      extraFilter: () => true,
+      isSolved: () => {
+        const e = document.querySelector('input[name="cf-turnstile-response"]');
+        return Boolean(e && e.value && e.value.trim().length > 0);
+      }
+    }
+  ];
+
+  if (typeof customSelector === 'string' && customSelector.trim()) {
+    detectors.push({
+      provider: 'custom',
+      selector: customSelector.trim(),
+      extraFilter: () => true,
+      isSolved: () => false
+    });
+  }
+
+  let solvedFallback = null;
+  for (const det of detectors) {
+    try {
+      const nodes = [...document.querySelectorAll(det.selector)].filter(
+        el => isVisibleEl(el) && det.extraFilter(el)
+      );
+      if (nodes.length === 0) continue;
+      const solved = Boolean(det.isSolved());
+      if (!solved) {
+        return { ok: true, detected: true, solved: false, provider: det.provider };
+      }
+      if (!solvedFallback) {
+        solvedFallback = { ok: true, detected: true, solved: true, provider: det.provider };
+      }
+    } catch (_) {
+      // Ignore invalid custom selector
+    }
+  }
+
+  return solvedFallback || { ok: true, detected: false, solved: false, provider: null };
+}
+
+function isolateCaptchaInFrame(provider, customSelector) {
+  const prev = window.__freedomJSCaptchaVeil;
+  if (prev && typeof prev.cleanup === 'function') {
+    prev.cleanup();
+  }
+
+  const selectorMap = {
+    hcaptcha: 'iframe[src*="hcaptcha.com"], iframe[title*="hCaptcha" i]',
+    recaptcha: 'iframe[src*="recaptcha" i]',
+    turnstile: 'iframe[src*="challenges.cloudflare.com"]',
+    custom: customSelector || ''
+  };
+  const sel = selectorMap[provider] || '';
+  if (!sel) return false;
+
+  try {
+    const nodes = [...document.querySelectorAll(sel)].filter(el => {
+      const src = (el.src || '').toLowerCase();
+      const title = (el.title || '').toLowerCase();
+      if (src.includes('#frame=challenge') || src.includes('size=invisible') || title.includes('badge')) {
+        return false;
+      }
+      return true;
+    });
+    const target = nodes.find(el => {
+      const r = el.getBoundingClientRect();
+      return r.width >= 50 && r.height >= 50;
+    }) || nodes[0];
+    if (!target) return false;
+
+    const saved = [];
+    const save = el => {
+      saved.push({
+        el,
+        hadAttr: el.hasAttribute('style'),
+        cssText: el.getAttribute('style') || ''
+      });
+    };
+
+    // Neutralize ancestor stacking contexts/transforms so the centered widget paints above our veil
+    let anc = target.parentElement;
+    while (anc && anc !== document.documentElement) {
+      const cs = getComputedStyle(anc);
+      const needsFix =
+        cs.zIndex !== 'auto' ||
+        (cs.transform && cs.transform !== 'none') ||
+        (cs.filter && cs.filter !== 'none') ||
+        (cs.perspective && cs.perspective !== 'none') ||
+        (cs.contain && cs.contain !== 'none') ||
+        cs.isolation === 'isolate' ||
+        parseFloat(cs.opacity) < 1;
+      if (needsFix) {
+        save(anc);
+        anc.style.setProperty('z-index', 'auto', 'important');
+        anc.style.setProperty('transform', 'none', 'important');
+        anc.style.setProperty('filter', 'none', 'important');
+        anc.style.setProperty('perspective', 'none', 'important');
+        anc.style.setProperty('contain', 'none', 'important');
+        anc.style.setProperty('isolation', 'auto', 'important');
+        anc.style.setProperty('opacity', '1', 'important');
+      }
+      anc = anc.parentElement;
+    }
+
+    save(document.documentElement);
+    document.documentElement.style.setProperty('overflow', 'hidden', 'important');
+    if (document.body) {
+      save(document.body);
+      document.body.style.setProperty('overflow', 'hidden', 'important');
+    }
+
+    save(target);
+    target.style.setProperty('position', 'fixed', 'important');
+    target.style.setProperty('left', '50%', 'important');
+    target.style.setProperty('top', '50%', 'important');
+    target.style.setProperty('transform', 'translate(-50%, -50%)', 'important');
+    target.style.setProperty('z-index', '1999999995', 'important');
+    target.style.setProperty('visibility', 'visible', 'important');
+    target.style.setProperty('opacity', '1', 'important');
+
+    const veil = document.createElement('div');
+    veil.id = '__freedomjs_captcha_veil__';
+    veil.style.cssText =
+      'position:fixed !important;inset:0 !important;background:#f8fafc !important;' +
+      'z-index:1999999990 !important;pointer-events:auto !important;';
+    document.documentElement.appendChild(veil);
+
+    const state = {
+      cleanup() {
+        veil.remove();
+        for (let i = saved.length - 1; i >= 0; i--) {
+          const s = saved[i];
+          if (s.hadAttr) s.el.setAttribute('style', s.cssText);
+          else s.el.removeAttribute('style');
+        }
+        if (window.__freedomJSCaptchaVeil === state) {
+          delete window.__freedomJSCaptchaVeil;
+        }
+      }
+    };
+    window.__freedomJSCaptchaVeil = state;
+    return true;
+  } catch (_) {}
+  return false;
+}
+
+function restoreCaptchaInFrame() {
+  const prev = window.__freedomJSCaptchaVeil;
+  if (prev && typeof prev.cleanup === 'function') {
+    prev.cleanup();
+  }
+}
+
+// Executed in the host tab (frameId: 0) isolated world.
+// Promotes the live <iframe> into a centered extension modal without reparenting (preserves form state).
+// Used by both solveCaptcha (compact mode) and manualStep (full-form mode).
+function showIframeModalInHost(opts) {
+  const {
+    mode = 'captcha',
+    targetName,
+    topFrameUrl,
+    targetHost,
+    senderHost,
+    iframeUrlHint,
+    frameIndex,
+    provider,
+    title,
+    message,
+    continueLabel
+  } = opts;
+
+  const prev = window.__freedomJSModal;
+  if (prev && typeof prev.cleanup === 'function') {
+    prev.cleanup();
+  }
+
+  const iframes = [...document.querySelectorAll('iframe')];
+  let iframe = null;
+  if (targetName) {
+    iframe = iframes.find(f => f.name === targetName) || null;
+  }
+  if (!iframe && topFrameUrl) {
+    iframe = iframes.find(f => f.src === topFrameUrl) || null;
+  }
+  if (!iframe && targetHost) {
+    iframe = iframes.find(f => (f.src || '').includes(targetHost)) || null;
+  }
+  if (!iframe && iframeUrlHint) {
+    iframe = iframes.find(f => (f.src || '').includes(iframeUrlHint)) || null;
+  }
+  if (!iframe && typeof frameIndex === 'number' && frameIndex >= 0) {
+    iframe = iframes[frameIndex] || null;
+  }
+  if (!iframe) {
+    iframe = iframes[0] || null;
+  }
+  if (!iframe) {
+    return { ok: false, error: 'Could not locate target iframe element on host page' };
+  }
+
+  const savedStyles = [];
+  const saveStyle = el => {
+    savedStyles.push({
+      el,
+      hadAttr: el.hasAttribute('style'),
+      cssText: el.getAttribute('style') || ''
+    });
+  };
+
+  // Unhide hidden/clipped/transformed ancestors so position:fixed on the iframe renders cleanly
+  let anc = iframe.parentElement;
+  while (anc && anc !== document.documentElement) {
+    const cs = getComputedStyle(anc);
+    const needsDisplay = cs.display === 'none';
+    const needsVis = cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0;
+    const breaksFixed =
+      (cs.transform && cs.transform !== 'none') ||
+      (cs.filter && cs.filter !== 'none') ||
+      (cs.perspective && cs.perspective !== 'none') ||
+      (cs.contain && cs.contain !== 'none');
+    if (needsDisplay || needsVis || breaksFixed) {
+      saveStyle(anc);
+      if (needsDisplay) anc.style.setProperty('display', 'block', 'important');
+      if (needsVis) {
+        anc.style.setProperty('visibility', 'visible', 'important');
+        anc.style.setProperty('opacity', '1', 'important');
+      }
+      if (breaksFixed) {
+        anc.style.setProperty('transform', 'none', 'important');
+        anc.style.setProperty('filter', 'none', 'important');
+        anc.style.setProperty('perspective', 'none', 'important');
+        anc.style.setProperty('contain', 'none', 'important');
+      }
+    }
+    anc = anc.parentElement;
+  }
+
+  saveStyle(iframe);
+
+  const isManual = mode === 'manual';
+  const hasMessage = isManual && typeof message === 'string' && message.trim().length > 0;
+  const headerH = hasMessage ? 96 : 52;
+  const modalW = isManual
+    ? 'min(960px, calc(100vw - 48px))'
+    : 'min(480px, calc(100vw - 32px))';
+  const modalH = isManual
+    ? `min(760px, calc(100vh - ${headerH + 48}px))`
+    : 'min(640px, calc(100vh - 96px))';
+
+  iframe.style.setProperty('position', 'fixed', 'important');
+  iframe.style.setProperty('left', '50%', 'important');
+  iframe.style.setProperty('top', `calc(50% + ${headerH / 2}px)`, 'important');
+  iframe.style.setProperty('transform', 'translate(-50%, -50%)', 'important');
+  iframe.style.setProperty('width', modalW, 'important');
+  iframe.style.setProperty('height', modalH, 'important');
+  iframe.style.setProperty('max-width', 'none', 'important');
+  iframe.style.setProperty('max-height', 'none', 'important');
+  iframe.style.setProperty('min-width', '340px', 'important');
+  iframe.style.setProperty('min-height', '340px', 'important');
+  iframe.style.setProperty('margin', '0', 'important');
+  iframe.style.setProperty('padding', '0', 'important');
+  iframe.style.setProperty('display', 'block', 'important');
+  iframe.style.setProperty('visibility', 'visible', 'important');
+  iframe.style.setProperty('opacity', '1', 'important');
+  iframe.style.setProperty('pointer-events', 'auto', 'important');
+  iframe.style.setProperty('z-index', '2147483646', 'important');
+  iframe.style.setProperty('border', '1px solid #334155', 'important');
+  iframe.style.setProperty('border-top', '0', 'important');
+  iframe.style.setProperty('border-radius', '0 0 12px 12px', 'important');
+  iframe.style.setProperty('background', isManual ? '#ffffff' : '#f8fafc', 'important');
+  iframe.style.setProperty('box-shadow', '0 25px 60px rgba(0, 0, 0, 0.65)', 'important');
+
+  const providerLabels = {
+    hcaptcha: 'hCaptcha',
+    recaptcha: 'reCAPTCHA',
+    turnstile: 'Cloudflare Turnstile',
+    custom: 'CAPTCHA'
+  };
+  const headerTitle = isManual
+    ? (title || 'Action Required')
+    : (providerLabels[provider] || 'CAPTCHA');
+  const doneText = continueLabel || (isManual ? 'Done / Continue' : 'Continue');
+
+  const host = document.createElement('div');
+  host.id = isManual ? '__freedomjs_manual_overlay__' : '__freedomjs_captcha_overlay__';
+  host.style.cssText = 'position:fixed;inset:0;z-index:2147483645;pointer-events:none;';
+  const shadow = host.attachShadow({ mode: 'closed' });
+  shadow.innerHTML = `
+    <style>
+      .backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(2, 6, 23, 0.78);
+        backdrop-filter: blur(4px);
+        pointer-events: auto;
+      }
+      .bar {
+        position: fixed;
+        left: 50%;
+        top: calc(50% - (${modalH}) / 2);
+        transform: translate(-50%, -${headerH / 2}px);
+        width: ${modalW};
+        height: ${headerH}px;
+        box-sizing: border-box;
+        background: #0f172a;
+        border: 1px solid #334155;
+        border-bottom: 1px solid #1e293b;
+        border-radius: 12px 12px 0 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        color: #f8fafc;
+        pointer-events: auto;
+        z-index: 2147483647;
+        box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.35);
+        overflow: hidden;
+      }
+      .top-row {
+        padding: 0 14px;
+        height: 52px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-shrink: 0;
+      }
+      .left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      .brand {
+        background: #4f46e5;
+        color: #fff;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 3px 8px;
+        border-radius: 999px;
+        letter-spacing: 0.02em;
+        flex-shrink: 0;
+      }
+      .title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .title {
+        font-size: 13px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .host {
+        color: #94a3b8;
+        font-weight: 400;
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .right {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      .msg-row {
+        display: none;
+        padding: 8px 14px;
+        height: 44px;
+        box-sizing: border-box;
+        background: #1e293b;
+        border-top: 1px solid #334155;
+        font-size: 12px;
+        line-height: 1.35;
+        color: #e2e8f0;
+        align-items: center;
+        gap: 6px;
+        overflow: hidden;
+      }
+      .msg-row.show { display: flex; }
+      .msg-from {
+        color: #93c5fd;
+        font-weight: 600;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .msg-text {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      button {
+        border: 0;
+        border-radius: 6px;
+        padding: 6px 11px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .done-btn { background: #10b981; color: #022c22; }
+      .done-btn:hover { background: #34d399; }
+      .cancel-btn { background: #334155; color: #e2e8f0; }
+      .cancel-btn:hover { background: #475569; }
+    </style>
+    <div class="backdrop"></div>
+    <div class="bar">
+      <div class="top-row">
+        <div class="left">
+          <span class="brand">freedomJS</span>
+          <div class="title-wrap">
+            <span class="title" id="titleEl"></span>
+            <span class="host" id="hostEl"></span>
+          </div>
+        </div>
+        <div class="right">
+          <button class="done-btn" id="doneBtn" type="button"></button>
+          <button class="cancel-btn" id="cancelBtn" type="button">Cancel</button>
+        </div>
+      </div>
+      <div class="msg-row" id="msgRow">
+        <span class="msg-from" id="msgFrom"></span>
+        <span class="msg-text" id="msgText"></span>
+      </div>
+    </div>
+  `;
+
+  // Populate all dynamic strings strictly via textContent (never innerHTML)
+  shadow.getElementById('titleEl').textContent = headerTitle;
+  shadow.getElementById('hostEl').textContent = targetHost ? `· ${targetHost}` : '';
+  shadow.getElementById('doneBtn').textContent = doneText;
+  if (hasMessage) {
+    shadow.getElementById('msgRow').classList.add('show');
+    shadow.getElementById('msgFrom').textContent = senderHost ? `From ${senderHost}:` : 'Instructions:';
+    shadow.getElementById('msgText').textContent = message.trim();
+    shadow.getElementById('msgText').title = message.trim();
+  }
+
+  document.documentElement.appendChild(host);
+
+  const state = {
+    decision: null,
+    cleanup() {
+      for (let i = savedStyles.length - 1; i >= 0; i--) {
+        const s = savedStyles[i];
+        if (s.hadAttr) s.el.setAttribute('style', s.cssText);
+        else s.el.removeAttribute('style');
+      }
+      host.remove();
+      if (window.__freedomJSModal === state) {
+        delete window.__freedomJSModal;
+      }
+    }
+  };
+
+  shadow.getElementById('doneBtn').addEventListener('click', () => {
+    state.decision = 'continue';
+  });
+  shadow.getElementById('cancelBtn').addEventListener('click', () => {
+    state.decision = 'cancel';
+  });
+
+  window.__freedomJSModal = state;
+  return { ok: true };
+}
+
+function pollIframeModalInHost() {
+  const m = window.__freedomJSModal;
+  return { decision: m ? m.decision : null };
+}
+
+function hideIframeModalInHost() {
+  const m = window.__freedomJSModal;
+  if (m && typeof m.cleanup === 'function') {
+    m.cleanup();
+  }
+}
+
+async function notifyTabEvent(tabId, channel, payload) {
+  try {
+    await ext.tabs.sendMessage(tabId, { channel, ...payload });
+  } catch (_) {}
+}
+
+async function resolveTopHostedFrame(tabId, target, frames) {
+  let topFrame = target;
+  const frameById = new Map((frames || []).map(f => [f.frameId, f]));
+  let guard = 0;
+  while (topFrame && topFrame.parentFrameId && topFrame.parentFrameId !== 0 && guard++ < 10) {
+    const parent = frameById.get(topFrame.parentFrameId);
+    if (!parent) break;
+    topFrame = parent;
+  }
+
+  let targetName = '';
+  try {
+    const r = await ext.scripting.executeScript({
+      target: { tabId, frameIds: [topFrame.frameId] },
+      func: () => window.name || ''
+    });
+    targetName = (r && r[0] && typeof r[0].result === 'string') ? r[0].result : '';
+  } catch (_) {}
+
+  let targetHost = '';
+  try { targetHost = new URL(target.url).hostname; } catch (_) {}
+
+  return { topFrame, targetName, targetHost };
+}
+
+async function handleSolveCaptcha(tab, target, frames, msg) {
+  const tabId = tab.id;
+  const customSelector = typeof msg.captchaSelector === 'string'
+    ? msg.captchaSelector
+    : (typeof msg.selector === 'string' ? msg.selector : '');
+
+  const runDetect = async () => {
+    try {
+      const res = await ext.scripting.executeScript({
+        target: { tabId, frameIds: [target.frameId] },
+        func: detectCaptchaInFrame,
+        args: [customSelector]
+      });
+      return (res && res[0] && res[0].result) || null;
+    } catch (_) {
+      return null;
+    }
+  };
+
+  const initial = await runDetect();
+  if (!initial || !initial.detected || initial.solved) {
+    return initial || { ok: true, detected: false, solved: false, provider: null };
+  }
+
+  const provider = initial.provider;
+  const { topFrame, targetName, targetHost } = await resolveTopHostedFrame(tabId, target, frames);
+
+  // Focus the browser tab & window so the user sees the CAPTCHA modal immediately
+  try {
+    await ext.tabs.update(tabId, { active: true });
+    if (tab.windowId != null) {
+      await ext.windows.update(tab.windowId, { focused: true });
+    }
+  } catch (_) {}
+
+  const modalRes = await ext.scripting.executeScript({
+    target: { tabId, frameIds: [0] },
+    func: showIframeModalInHost,
+    args: [{
+      mode: 'captcha',
+      targetName,
+      topFrameUrl: topFrame.url || '',
+      targetHost,
+      iframeUrlHint: msg.iframeUrl || '',
+      frameIndex: typeof msg.frameIndex === 'number' ? msg.frameIndex : null,
+      provider
+    }]
+  });
+  const modalOk = modalRes && modalRes[0] && modalRes[0].result && modalRes[0].result.ok;
+  if (!modalOk) {
+    return {
+      ok: false,
+      detected: true,
+      solved: false,
+      provider,
+      error: (modalRes && modalRes[0] && modalRes[0].result && modalRes[0].result.error) || 'Failed to show CAPTCHA modal'
+    };
+  }
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  // Allow a brief layout tick after unhiding a headless iframe, then isolate only the CAPTCHA widget
+  await sleep(80);
+  await ext.scripting.executeScript({
+    target: { tabId, frameIds: [target.frameId] },
+    func: isolateCaptchaInFrame,
+    args: [provider, customSelector]
+  }).catch(() => {});
+
+  await notifyTabEvent(tabId, 'FREEDOMJS_CAPTCHA_EVENT', { state: 'waiting', provider, host: targetHost });
+
+  const timeoutMs = Math.min(Math.max(Number(msg.timeoutMs) || 300000, 5000), 600000);
+  const pollIntervalMs = 1200;
+  const deadline = Date.now() + timeoutMs;
+  let missingCount = 0;
+
+  try {
+    while (Date.now() < deadline) {
+      await sleep(pollIntervalMs);
+
+      // Check user decision in modal header bar
+      try {
+        const decRes = await ext.scripting.executeScript({
+          target: { tabId, frameIds: [0] },
+          func: pollIframeModalInHost
+        });
+        const decision = decRes && decRes[0] && decRes[0].result ? decRes[0].result.decision : null;
+        if (decision === 'cancel') {
+          await notifyTabEvent(tabId, 'FREEDOMJS_CAPTCHA_EVENT', { state: 'cancelled', provider, host: targetHost });
+          return { ok: false, detected: true, solved: false, cancelled: true, provider };
+        }
+        if (decision === 'continue') {
+          await notifyTabEvent(tabId, 'FREEDOMJS_CAPTCHA_EVENT', { state: 'solved', provider, host: targetHost });
+          return { ok: true, detected: true, solved: true, provider };
+        }
+      } catch (_) {
+        return { ok: false, detected: true, solved: false, provider, error: 'Host tab closed or navigated' };
+      }
+
+      const poll = await runDetect();
+      if (poll) {
+        missingCount = 0;
+        if (poll.solved || !poll.detected) {
+          await notifyTabEvent(tabId, 'FREEDOMJS_CAPTCHA_EVENT', { state: 'solved', provider, host: targetHost });
+          return { ok: true, detected: true, solved: true, provider };
+        }
+      } else {
+        // Frame navigated or closed after CAPTCHA cleared
+        missingCount++;
+        if (missingCount >= 2) {
+          await notifyTabEvent(tabId, 'FREEDOMJS_CAPTCHA_EVENT', { state: 'solved', provider, host: targetHost });
+          return { ok: true, detected: true, solved: true, provider };
+        }
+      }
+    }
+
+    await notifyTabEvent(tabId, 'FREEDOMJS_CAPTCHA_EVENT', { state: 'timeout', provider, host: targetHost });
+    return { ok: false, detected: true, solved: false, timedOut: true, provider, error: 'CAPTCHA solve timed out' };
+  } finally {
+    await ext.scripting.executeScript({
+      target: { tabId, frameIds: [target.frameId] },
+      func: restoreCaptchaInFrame
+    }).catch(() => {});
+    await ext.scripting.executeScript({
+      target: { tabId, frameIds: [0] },
+      func: hideIframeModalInHost
+    }).catch(() => {});
+  }
+}
+
+async function handleManualStep(tab, senderOrigin, target, frames, msg) {
+  const tabId = tab.id;
+  const { topFrame, targetName, targetHost } = await resolveTopHostedFrame(tabId, target, frames);
+
+  let senderHost = '';
+  try { senderHost = new URL(senderOrigin).host; } catch (_) {}
+
+  const title = typeof msg.title === 'string' && msg.title.trim()
+    ? msg.title.trim().slice(0, 80)
+    : 'Action Required';
+  const message = typeof msg.message === 'string' && msg.message.trim()
+    ? msg.message.trim().slice(0, 280)
+    : 'Please complete the required action below, then click Done / Continue.';
+  const continueLabel = typeof msg.continueLabel === 'string' && msg.continueLabel.trim()
+    ? msg.continueLabel.trim().slice(0, 30)
+    : 'Done / Continue';
+
+  try {
+    await ext.tabs.update(tabId, { active: true });
+    if (tab.windowId != null) {
+      await ext.windows.update(tab.windowId, { focused: true });
+    }
+  } catch (_) {}
+
+  const modalRes = await ext.scripting.executeScript({
+    target: { tabId, frameIds: [0] },
+    func: showIframeModalInHost,
+    args: [{
+      mode: 'manual',
+      targetName,
+      topFrameUrl: topFrame.url || '',
+      targetHost,
+      senderHost,
+      iframeUrlHint: msg.iframeUrl || '',
+      frameIndex: typeof msg.frameIndex === 'number' ? msg.frameIndex : null,
+      title,
+      message,
+      continueLabel
+    }]
+  });
+  const modalOk = modalRes && modalRes[0] && modalRes[0].result && modalRes[0].result.ok;
+  if (!modalOk) {
+    return {
+      ok: false,
+      completed: false,
+      error: (modalRes && modalRes[0] && modalRes[0].result && modalRes[0].result.error) || 'Failed to show manual step modal'
+    };
+  }
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  // Optional: scroll a specific element inside the iframe into view after unhiding
+  if (typeof msg.selector === 'string' && msg.selector.trim()) {
+    await sleep(80);
+    await ext.scripting.executeScript({
+      target: { tabId, frameIds: [target.frameId] },
+      func: sel => {
+        try {
+          const el = document.querySelector(sel);
+          if (el) el.scrollIntoView({ block: 'center', inline: 'nearest' });
+        } catch (_) {}
+      },
+      args: [msg.selector.trim()]
+    }).catch(() => {});
+  }
+
+  await notifyTabEvent(tabId, 'FREEDOMJS_MANUAL_EVENT', { state: 'waiting', host: targetHost });
+
+  const waitForSelector = typeof msg.waitForSelector === 'string' ? msg.waitForSelector.trim() : '';
+  const waitForGone = Boolean(msg.waitForGone);
+  const waitForNavigation = Boolean(msg.waitForNavigation);
+  const initialUrl = target.url || '';
+
+  const timeoutMs = Math.min(Math.max(Number(msg.timeoutMs) || 300000, 5000), 600000);
+  const pollIntervalMs = 1000;
+  const deadline = Date.now() + timeoutMs;
+
+  try {
+    while (Date.now() < deadline) {
+      await sleep(pollIntervalMs);
+
+      try {
+        const decRes = await ext.scripting.executeScript({
+          target: { tabId, frameIds: [0] },
+          func: pollIframeModalInHost
+        });
+        const decision = decRes && decRes[0] && decRes[0].result ? decRes[0].result.decision : null;
+        if (decision === 'cancel') {
+          await notifyTabEvent(tabId, 'FREEDOMJS_MANUAL_EVENT', { state: 'cancelled', host: targetHost });
+          return { ok: false, completed: false, cancelled: true };
+        }
+        if (decision === 'continue') {
+          await notifyTabEvent(tabId, 'FREEDOMJS_MANUAL_EVENT', { state: 'completed', host: targetHost });
+          return { ok: true, completed: true };
+        }
+      } catch (_) {
+        return { ok: false, completed: false, error: 'Host tab closed or navigated' };
+      }
+
+      if (waitForNavigation) {
+        try {
+          const curFrames = await ext.webNavigation.getAllFrames({ tabId });
+          const cur = (curFrames || []).find(f => f.frameId === target.frameId);
+          if (cur && cur.url && cur.url !== initialUrl) {
+            await notifyTabEvent(tabId, 'FREEDOMJS_MANUAL_EVENT', { state: 'completed', host: targetHost });
+            return { ok: true, completed: true, autoCompleted: true };
+          }
+        } catch (_) {}
+      }
+
+      if (waitForSelector) {
+        try {
+          const selRes = await ext.scripting.executeScript({
+            target: { tabId, frameIds: [target.frameId] },
+            func: sel => {
+              try {
+                const el = document.querySelector(sel);
+                return Boolean(el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
+              } catch (_) {
+                return false;
+              }
+            },
+            args: [waitForSelector]
+          });
+          const visible = Boolean(selRes && selRes[0] && selRes[0].result);
+          if (waitForGone ? !visible : visible) {
+            await notifyTabEvent(tabId, 'FREEDOMJS_MANUAL_EVENT', { state: 'completed', host: targetHost });
+            return { ok: true, completed: true, autoCompleted: true };
+          }
+        } catch (_) {}
+      }
+    }
+
+    await notifyTabEvent(tabId, 'FREEDOMJS_MANUAL_EVENT', { state: 'timeout', host: targetHost });
+    return { ok: false, completed: false, timedOut: true, error: 'Manual step timed out' };
+  } finally {
+    await ext.scripting.executeScript({
+      target: { tabId, frameIds: [0] },
+      func: hideIframeModalInHost
+    }).catch(() => {});
+  }
+}
+
 async function authenticateSender(msg, sender) {
   if (!sender.tab || !sender.url) {
     return { ok: false, error: 'Invalid sender context' };
@@ -996,6 +1859,26 @@ async function handlePageRequest(msg, sender) {
 
     if (!isTargetAllowed(target.url, allowlist)) {
       return { ok: false, error: 'Target domain is not in allowlist for this website' };
+    }
+
+    if (msg.action === 'detectCaptcha') {
+      const customSelector = typeof msg.captchaSelector === 'string'
+        ? msg.captchaSelector
+        : (typeof msg.selector === 'string' ? msg.selector : '');
+      const results = await ext.scripting.executeScript({
+        target: { tabId: sender.tab.id, frameIds: [target.frameId] },
+        func: detectCaptchaInFrame,
+        args: [customSelector]
+      });
+      return (results && results[0] && results[0].result) || { ok: false, error: 'No result returned from iframe' };
+    }
+
+    if (msg.action === 'solveCaptcha') {
+      return handleSolveCaptcha(sender.tab, target, frames, msg);
+    }
+
+    if (msg.action === 'manualStep') {
+      return handleManualStep(sender.tab, senderOrigin, target, frames, msg);
     }
 
     const results = await ext.scripting.executeScript({
@@ -1139,3 +2022,315 @@ ext.alarms.onAlarm.addListener(alarm => {
     syncActiveSites();
   }
 });
+
+// Allowlist-scoped SameSite=None relaxation for cross-origin iframe form sessions
+// (e.g. Drupal EVO evo_address_auth cookies set with SameSite=Strict).
+// See ADR-08 (docs/adrs/adr-08-cross-origin-iframe-cookie-management.md).
+// Never returns or exposes any cookie values to web pages (ADR-02).
+async function ensureAllowlistCache() {
+  if (activeAllowlistLoaded) return activeAllowlistCache;
+  try {
+    const sites = await getSites();
+    const now = Date.now();
+    const active = Object.values(sites).filter(s => isSiteActive(s, now));
+    activeAllowlistCache = [...new Set(
+      active.flatMap(s => (Array.isArray(s.allowlist) ? s.allowlist : []))
+    )];
+    activeAllowlistLoaded = true;
+  } catch (_) {}
+  return activeAllowlistCache;
+}
+
+function parseSetCookieHeader(rawHeader) {
+  if (!rawHeader || typeof rawHeader !== 'string') return null;
+  const parts = rawHeader.split(';').map(p => p.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+  const eqIdx = parts[0].indexOf('=');
+  if (eqIdx <= 0) return null;
+  const name = parts[0].slice(0, eqIdx).trim();
+  const value = parts[0].slice(eqIdx + 1).trim();
+  if (!name) return null;
+
+  const parsed = {
+    name,
+    value,
+    path: '/',
+    domain: null,
+    secure: false,
+    httpOnly: false,
+    partitioned: false,
+    sameSite: 'lax',
+    expirationDate: null,
+    parts
+  };
+
+  for (let i = 1; i < parts.length; i++) {
+    const seg = parts[i];
+    const eq = seg.indexOf('=');
+    const k = (eq === -1 ? seg : seg.slice(0, eq)).trim().toLowerCase();
+    const v = eq === -1 ? '' : seg.slice(eq + 1).trim();
+    if (k === 'path' && v) parsed.path = v;
+    else if (k === 'domain' && v) parsed.domain = v;
+    else if (k === 'secure') parsed.secure = true;
+    else if (k === 'httponly') parsed.httpOnly = true;
+    else if (k === 'partitioned') parsed.partitioned = true;
+    else if (k === 'samesite' && v) parsed.sameSite = v.toLowerCase();
+    else if (k === 'max-age') {
+      const secs = Number(v);
+      if (!Number.isNaN(secs)) parsed.expirationDate = Math.floor(Date.now() / 1000) + secs;
+    } else if (k === 'expires' && v && parsed.expirationDate == null) {
+      const ts = Date.parse(v);
+      if (!Number.isNaN(ts)) parsed.expirationDate = Math.floor(ts / 1000);
+    }
+  }
+  return parsed;
+}
+
+function splitSetCookieHeaderValue(rawValue) {
+  if (!rawValue || typeof rawValue !== 'string') return [];
+  // Firefox webRequest.onHeadersReceived can concatenate multiple Set-Cookie headers with '\n'
+  return rawValue.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+}
+
+function rewriteSingleSetCookieLine(rawLine, reqHost) {
+  const c = parseSetCookieHeader(rawLine);
+  if (!c) return null;
+  // Skip deletions (expired / Max-Age <= 0)
+  if (typeof c.expirationDate === 'number' && c.expirationDate <= Math.floor(Date.now() / 1000)) return null;
+  if (c.sameSite === 'none' && c.secure) return null;
+
+  const cleanDomain = (c.domain ? c.domain.replace(/^\./, '') : reqHost).toLowerCase();
+  if (!isTargetAllowed(`https://${cleanDomain}/`, activeAllowlistCache)) return null;
+
+  const keptAttrs = c.parts.slice(1).filter(seg => {
+    const eq = seg.indexOf('=');
+    const k = (eq === -1 ? seg : seg.slice(0, eq)).trim().toLowerCase();
+    return k !== 'samesite' && k !== 'secure';
+  });
+  return [c.parts[0], ...keptAttrs, 'Secure', 'SameSite=None'].join('; ');
+}
+
+function isAllowlistedIframeCookieRequest(details) {
+  if (!details || !details.url || !Array.isArray(details.responseHeaders)) return false;
+  if (typeof details.tabId === 'number' && details.tabId < 0) return false;
+  // Only touch sub_frame responses or XHRs originating inside an iframe (frameId > 0)
+  if (details.type === 'xmlhttprequest' && !(typeof details.frameId === 'number' && details.frameId > 0)) {
+    return false;
+  }
+  return true;
+}
+
+// Firefox MV3 blocking path: synchronously rewrites allowlisted iframe Set-Cookie headers in-flight
+// before 302 redirects or cookie jar writes, letting Firefox natively handle cookieStoreId & dFPI partitioning.
+async function rewriteAllowlistedIframeCookieHeaders(details) {
+  if (!isAllowlistedIframeCookieRequest(details)) return {};
+  await ensureAllowlistCache();
+  if (activeAllowlistCache.length === 0) return {};
+  if (!isTargetAllowed(details.url, activeAllowlistCache)) return {};
+
+  let reqUrl;
+  try { reqUrl = new URL(details.url); } catch (_) { return {}; }
+  if (reqUrl.protocol !== 'https:') return {};
+
+  let modified = false;
+  const responseHeaders = details.responseHeaders.flatMap(h => {
+    if (!h || !h.name || h.name.toLowerCase() !== 'set-cookie' || !h.value) return [h];
+    const lines = splitSetCookieHeaderValue(h.value);
+    if (lines.length === 0) return [h];
+    let headerChanged = false;
+    const outLines = lines.map(line => {
+      const rewritten = rewriteSingleSetCookieLine(line, reqUrl.hostname);
+      if (rewritten) {
+        headerChanged = true;
+        return rewritten;
+      }
+      return line;
+    });
+    if (!headerChanged) return [h];
+    modified = true;
+    // Emit each Set-Cookie as its own header object (Firefox expects separate entries, not '\n'-joined)
+    return outLines.map(value => ({ name: h.name, value }));
+  });
+
+  return modified ? { responseHeaders } : {};
+}
+
+function buildTopLevelSiteCandidates(urlStr) {
+  try {
+    const tu = new URL(urlStr);
+    if (tu.protocol !== 'http:' && tu.protocol !== 'https:') return [];
+    const host = tu.hostname.toLowerCase();
+    const candidates = [`${tu.protocol}//${host}`];
+    // For subdomain hosts (e.g. app.example.com), also include eTLD+1 fallback (https://example.com)
+    if (host !== 'localhost' && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) && !host.includes(':')) {
+      const labels = host.split('.');
+      if (labels.length > 2) {
+        candidates.push(`${tu.protocol}//${labels.slice(-2).join('.')}`);
+      }
+    }
+    return candidates;
+  } catch (_) {
+    return [];
+  }
+}
+
+async function setPartitionedCookie(setDetails, topLevelCandidates) {
+  for (const topLevelSite of topLevelCandidates) {
+    // Chrome 130+ CHIPS requires hasCrossSiteAncestor: true for cross-site iframes
+    try {
+      const res = await ext.cookies.set({
+        ...setDetails,
+        partitionKey: { topLevelSite, hasCrossSiteAncestor: true }
+      });
+      if (res) return;
+    } catch (_) {}
+    // Firefox dFPI / older Chrome expects { topLevelSite } without unknown properties
+    try {
+      const res = await ext.cookies.set({
+        ...setDetails,
+        partitionKey: { topLevelSite }
+      });
+      if (res) return;
+    } catch (_) {}
+  }
+}
+
+// Chrome MV3 observational path (and fallback if blocking webRequest is unavailable)
+async function persistAllowlistedIframeCookies(details) {
+  if (!isAllowlistedIframeCookieRequest(details)) return;
+  await ensureAllowlistCache();
+  if (activeAllowlistCache.length === 0) return;
+  if (!isTargetAllowed(details.url, activeAllowlistCache)) return;
+
+  let reqUrl;
+  try { reqUrl = new URL(details.url); } catch (_) { return; }
+  if (reqUrl.protocol !== 'https:') return;
+
+  // Derive top-level URL & storeId (prefer synchronous frameAncestors over async tabs.get)
+  let topUrlStr = null;
+  let storeId = details.cookieStoreId || null;
+  if (Array.isArray(details.frameAncestors) && details.frameAncestors.length > 0) {
+    topUrlStr = details.frameAncestors[details.frameAncestors.length - 1]?.url || null;
+  }
+  if ((!topUrlStr || !storeId) && typeof details.tabId === 'number' && details.tabId >= 0) {
+    try {
+      const tab = await ext.tabs.get(details.tabId);
+      if (tab) {
+        if (!topUrlStr && tab.url) topUrlStr = tab.url;
+        if (!storeId && tab.cookieStoreId) storeId = tab.cookieStoreId;
+      }
+    } catch (_) {}
+  }
+  const topLevelCandidates = topUrlStr ? buildTopLevelSiteCandidates(topUrlStr) : [];
+
+  for (const h of details.responseHeaders) {
+    if (!h || !h.name || h.name.toLowerCase() !== 'set-cookie' || !h.value) continue;
+    const lines = splitSetCookieHeaderValue(h.value);
+    for (const line of lines) {
+      const c = parseSetCookieHeader(line);
+      if (!c) continue;
+      // Skip deletions (expired / Max-Age <= 0)
+      if (typeof c.expirationDate === 'number' && c.expirationDate <= Math.floor(Date.now() / 1000)) continue;
+      if (c.sameSite === 'none' && c.secure && c.partitioned) continue;
+
+      const cleanDomain = (c.domain ? c.domain.replace(/^\./, '') : reqUrl.hostname).toLowerCase();
+      if (!isTargetAllowed(`https://${cleanDomain}/`, activeAllowlistCache)) continue;
+
+      try {
+        const setDetails = {
+          url: `https://${cleanDomain}${c.path}`,
+          name: c.name,
+          value: c.value,
+          path: c.path,
+          secure: true,
+          httpOnly: c.httpOnly,
+          sameSite: 'no_restriction'
+        };
+        if (c.domain) setDetails.domain = c.domain;
+        if (typeof c.expirationDate === 'number') setDetails.expirationDate = c.expirationDate;
+        if (storeId) setDetails.storeId = storeId;
+
+        // 1. Unpartitioned jar (Chrome standard third-party contexts)
+        await ext.cookies.set(setDetails).catch(() => {});
+        // 2. Partitioned jar (Chrome CHIPS / 3PC-blocked & Firefox dFPI)
+        if (topLevelCandidates.length > 0) {
+          await setPartitionedCookie(setDetails, topLevelCandidates);
+        }
+      } catch (_) {
+        // Ignore cookies the browser refuses to set
+      }
+    }
+  }
+}
+
+if (ext.webRequest?.onHeadersReceived) {
+  const filter = { urls: ['https://*/*'], types: ['sub_frame', 'xmlhttprequest'] };
+  const isFirefox = typeof globalThis.browser !== 'undefined' && Boolean(globalThis.browser?.runtime?.getBrowserInfo);
+  let blockingRegistered = false;
+
+  if (isFirefox) {
+    try {
+      ext.webRequest.onHeadersReceived.addListener(
+        rewriteAllowlistedIframeCookieHeaders,
+        filter,
+        ['blocking', 'responseHeaders']
+      );
+      blockingRegistered = true;
+    } catch (_) {
+      blockingRegistered = false;
+    }
+  }
+
+  if (!blockingRegistered) {
+    const listener = details => {
+      persistAllowlistedIframeCookies(details).catch(() => {});
+    };
+    try {
+      ext.webRequest.onHeadersReceived.addListener(listener, filter, ['responseHeaders', 'extraHeaders']);
+    } catch (_) {
+      ext.webRequest.onHeadersReceived.addListener(listener, filter, ['responseHeaders']);
+    }
+  }
+}
+
+// Secondary fallback for cookies that DO enter the jar (e.g. document.cookie or first-party -> iframe reuse)
+ext.cookies?.onChanged?.addListener(async changeInfo => {
+  if (!changeInfo || changeInfo.removed || changeInfo.cause !== 'explicit') return;
+  const c = changeInfo.cookie;
+  if (!c || (c.sameSite === 'no_restriction' && c.secure)) return;
+
+  await ensureAllowlistCache();
+  if (activeAllowlistCache.length === 0) return;
+
+  const cleanDomain = String(c.domain || '').replace(/^\./, '').toLowerCase();
+  if (!cleanDomain || !isTargetAllowed(`https://${cleanDomain}/`, activeAllowlistCache)) return;
+
+  const partKeyStr = c.partitionKey ? JSON.stringify(c.partitionKey) : '';
+  const key = `jar|${c.storeId || ''}|${partKeyStr}|${cleanDomain}|${c.path || '/'}|${c.name}`;
+  if (cookieRewriteInFlight.has(key)) return;
+  cookieRewriteInFlight.add(key);
+
+  try {
+    const details = {
+      url: `https://${cleanDomain}${c.path || '/'}`,
+      name: c.name,
+      value: c.value,
+      path: c.path || '/',
+      secure: true,
+      httpOnly: Boolean(c.httpOnly),
+      sameSite: 'no_restriction'
+    };
+    if (!c.hostOnly && c.domain) details.domain = c.domain;
+    if (typeof c.expirationDate === 'number') details.expirationDate = c.expirationDate;
+    if (c.storeId) details.storeId = c.storeId;
+    if (c.partitionKey) details.partitionKey = c.partitionKey;
+    await ext.cookies.set(details);
+  } catch (_) {
+    // Ignore cookies the browser refuses to rewrite
+  } finally {
+    setTimeout(() => cookieRewriteInFlight.delete(key), 500);
+  }
+});
+
+// Warm allowlist cache on background startup
+ensureAllowlistCache().catch(() => {});

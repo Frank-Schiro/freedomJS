@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>freedomJS — Canonical Cross-Origin Iframe Cookie Wizard Test (ADR-08)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    header {
+      padding: 10px 14px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .title { font-weight: 700; font-size: 14px; color: #f8fafc; }
+    .badge { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .badge.ok { background: #064e3b; color: #34d399; }
+    .badge.off { background: #7f1d1d; color: #fca5a5; }
+    button {
+      padding: 7px 11px;
+      border: none;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .primary { background: #4f46e5; color: #fff; }
+    .connect { background: #0891b2; color: #fff; }
+    .secondary { background: #334155; color: #f1f5f9; }
+    a.cert-link { color: #38bdf8; font-size: 12px; margin-left: auto; }
+    #status { font-size: 12px; color: #94a3b8; }
+    .workspace { flex: 1; display: flex; min-height: 0; }
+    aside {
+      width: 360px;
+      background: #111827;
+      border-right: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .note {
+      padding: 9px 12px;
+      font-size: 11px;
+      line-height: 1.45;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      color: #cbd5e1;
+    }
+    #stepList {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      margin: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .step {
+      padding: 7px 9px;
+      border-radius: 6px;
+      border: 1px solid #1f2937;
+      background: #0f172a;
+      font-size: 12px;
+      display: flex;
+      gap: 8px;
+    }
+    .step.running { border-color: #6366f1; background: #1e1b4b; }
+    .step.done { border-color: #065f46; background: #022c22; }
+    .step.error { border-color: #991b1b; background: #450a0a; }
+    .step-meta { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+    .step.done .step-meta { color: #34d399; }
+    .step.error .step-meta { color: #fca5a5; }
+    iframe { flex: 1; width: 100%; height: 100%; border: 0; background: #fff; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="title">freedomJS — Cookie Wizard Test (ADR-08 · No CAPTCHA)</span>
+    <span id="connBadge" class="badge off">Not Connected</span>
+    <button id="connectBtn" class="connect" type="button">Connect freedomJS</button>
+    <button id="runBtn" class="primary" type="button" disabled>Run Cookie Wizard Test</button>
+    <button id="reloadBtn" class="secondary" type="button">Reset Iframe</button>
+    <span id="status"></span>
+    <a class="cert-link" href="https://127.0.0.1:8443/address_authentication?form=/contact" target="_blank" rel="noopener">
+      Trust local HTTPS cert (127.0.0.1:8443) ↗
+    </a>
+  </header>
+
+  <div class="workspace">
+    <aside>
+      <div class="note">
+        Duplicates the <strong>pelosi.house.gov</strong> Drupal EVO multi-cookie flow with zero CAPTCHA:<br>
+        <code>POST /address_authentication</code> → 302 with <strong>2 Set-Cookie headers</strong> (<code>SSESSdrupal SameSite=Lax</code> + <code>evo_address_auth SameSite=Strict</code>) →
+        Page 1 → <code>POST Next Page</code> → Page 2 → <code>POST /api/wizard-check</code> (AJAX XHR cookie check).<br>
+        Run: <code>python3 examples/cookie-test-server.py</code>
+      </div>
+      <ul id="stepList"></ul>
+    </aside>
+
+    <iframe
+      id="targetFrame"
+      name="cookie-wizard-frame"
+      src="about:blank"
+      title="Mock Drupal EVO Cross-Origin Iframe">
+    </iframe>
+  </div>
+
+  <script>
+    const TARGET_URL = 'https://127.0.0.1:8443/address_authentication?form=/contact';
+    const TARGET_HOST = '127.0.0.1';
+    const REQUESTED_ALLOWLIST = ['127.0.0.1'];
+    const TOKEN_KEY = 'freedomjs_cookie_wizard_test_secret';
+
+    let secret = localStorage.getItem(TOKEN_KEY);
+    if (!secret) {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      secret = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(TOKEN_KEY, secret);
+    }
+
+    window.freedomJSConfig = () => ({
+      token: secret,
+      allowlist: REQUESTED_ALLOWLIST
+    });
+
+    const connBadge = document.getElementById('connBadge');
+    const connectBtn = document.getElementById('connectBtn');
+    const runBtn = document.getElementById('runBtn');
+    const reloadBtn = document.getElementById('reloadBtn');
+    const statusEl = document.getElementById('status');
+    const stepList = document.getElementById('stepList');
+    const frame = document.getElementById('targetFrame');
+
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    let reqSeq = 0;
+    const pending = new Map();
+
+    function addLog(label, state, meta) {
+      const li = document.createElement('li');
+      li.className = `step ${state}`;
+      const icon = state === 'done' ? '✓' : state === 'error' ? '✕' : '▶';
+      li.innerHTML = `<span>${icon}</span><div><div><strong>${label}</strong></div><div class="step-meta">${meta}</div></div>`;
+      stepList.appendChild(li);
+      return li;
+    }
+
+    function updateLog(li, state, meta) {
+      li.className = `step ${state}`;
+      li.firstElementChild.textContent = state === 'done' ? '✓' : state === 'error' ? '✕' : '▶';
+      li.querySelector('.step-meta').textContent = meta;
+    }
+
+    window.addEventListener('message', ev => {
+      if (ev.source !== window || !ev.data) return;
+      if (ev.data.channel === 'FREEDOMJS_READY' || (ev.data.channel === 'FREEDOMJS_CONNECT_COMPLETE' && ev.data.approved)) {
+        pingExtension();
+        return;
+      }
+      if (ev.data.channel === 'FREEDOMJS_RES') {
+        const entry = pending.get(ev.data.id);
+        if (entry) {
+          clearTimeout(entry.timer);
+          pending.delete(ev.data.id);
+          entry.resolve(ev.data);
+        }
+      }
+    });
+
+    function freedomRequest(payload, timeoutMs = 10000) {
+      return new Promise(resolve => {
+        const id = `cw_${++reqSeq}_${Date.now()}`;
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          resolve({ ok: false, error: 'Request timed out' });
+        }, timeoutMs);
+        pending.set(id, { resolve, timer });
+        window.postMessage({ channel: 'FREEDOMJS_REQ', id, token: secret, ...payload }, window.location.origin);
+      });
+    }
+
+    async function pingExtension() {
+      const res = await freedomRequest({ command: 'PING' }, 2000);
+      const ok = Boolean(res.ok && res.connected);
+      connBadge.textContent = ok ? 'Connected' : 'Not Connected';
+      connBadge.className = ok ? 'badge ok' : 'badge off';
+      runBtn.disabled = !ok;
+      if (ok && frame.src === 'about:blank') {
+        frame.src = TARGET_URL;
+      }
+      return ok;
+    }
+
+    connectBtn.addEventListener('click', () => {
+      window.postMessage({
+        channel: 'FREEDOMJS_CONNECT',
+        token: secret,
+        allowlist: REQUESTED_ALLOWLIST
+      }, window.location.origin);
+    });
+
+    reloadBtn.addEventListener('click', () => {
+      stepList.innerHTML = '';
+      frame.src = TARGET_URL;
+    });
+
+    async function waitForSelector(selector, timeoutMs = 8000) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        const res = await freedomRequest({
+          command: 'IFRAME_ACTION',
+          iframeUrl: TARGET_HOST,
+          action: 'exists',
+          selector,
+          visible: true
+        }, 2500);
+        if (res.ok && res.exists) return true;
+        await sleep(250);
+      }
+      return false;
+    }
+
+    async function runTest() {
+      runBtn.disabled = true;
+      stepList.innerHTML = '';
+      window.__cookieWizardTestResult = null;
+      statusEl.textContent = 'Running cookie wizard test…';
+
+      try {
+        // Ensure iframe starts at Stage 1
+        frame.src = TARGET_URL;
+        const s0 = addLog('1. Load Stage 1 (Address Gate)', 'running', 'Waiting for #edit-address-lookup-address-line1…');
+        if (!(await waitForSelector('#edit-address-lookup-address-line1', 8000))) {
+          updateLog(s0, 'error', 'Stage 1 did not load (did you start cookie-test-server.py & trust 127.0.0.1:8443?)');
+          window.__cookieWizardTestResult = { ok: false, step: 'stage1_load' };
+          return;
+        }
+        updateLog(s0, 'done', 'Stage 1 loaded ✓');
+
+        // Fill Stage 1 and submit (triggers 302 + 2 Set-Cookie headers)
+        const s1 = addLog('2. Submit Stage 1 → 302 + 2 Set-Cookies', 'running', 'Filling address & clicking Go To Next Step…');
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'fill', selector: '#edit-address-lookup-address-line1', value: '1 Dr Carlton B Goodlett Pl', delay: 0 });
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'fill', selector: '#edit-address-lookup-locality', value: 'San Francisco', delay: 0 });
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'select', selector: '#edit-address-lookup-administrative-area', value: 'CA' });
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'fill', selector: '#edit-address-lookup-postal-code', value: '94102', delay: 0 });
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'click', selector: '#edit-submit' });
+
+        if (!(await waitForSelector('#edit-first-name-2', 8000))) {
+          updateLog(s1, 'error', 'Did not advance from Stage 1 to Page 1');
+          window.__cookieWizardTestResult = { ok: false, step: 'stage1_advance' };
+          return;
+        }
+        updateLog(s1, 'done', 'Advanced to Wizard Page 1 ✓');
+
+        // Fill Page 1 and click Next Page (requires BOTH evo_address_auth & SSESSdrupal cookies!)
+        const s2 = addLog('3. Submit Page 1 → Page 2 (Cookie Gate)', 'running', 'Filling Page 1 & clicking Next Page…');
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'select', selector: '#edit-honorific-2', value: 'Dr.' });
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'fill', selector: '#edit-first-name-2', value: 'Alex', delay: 0 });
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'fill', selector: '#edit-last-name-2', value: 'Testperson', delay: 0 });
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'click', selector: '#edit-wizard-next' });
+
+        // Wait for either #page2-marker (PASS) or #bounced-banner (FAIL)
+        let reachedPage2 = false;
+        let bounced = false;
+        const deadline = Date.now() + 8000;
+        while (Date.now() < deadline) {
+          const p2 = await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'exists', selector: '#page2-marker', visible: true }, 2000);
+          if (p2.ok && p2.exists) { reachedPage2 = true; break; }
+          const b = await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'exists', selector: '#bounced-banner', visible: true }, 2000);
+          if (b.ok && b.exists) { bounced = true; break; }
+          await sleep(250);
+        }
+
+        if (!reachedPage2) {
+          updateLog(s2, 'error', bounced ? 'BOUNCED back to Stage 1 (cookies lost!)' : 'Timed out waiting for Page 2');
+          statusEl.textContent = bounced ? 'FAIL: Bounced back to Stage 1!' : 'FAIL: Page 2 timeout';
+          window.__cookieWizardTestResult = { ok: false, step: 'page2_cookie_gate', bounced };
+          return;
+        }
+        updateLog(s2, 'done', 'Page 2 reached! Both SameSite=Strict & SameSite=Lax cookies preserved ✓');
+
+        // Fill Page 2 fields & verify
+        const s3 = addLog('4. Fill Page 2 & Verify AJAX (XHR) Cookie', 'running', 'Filling Page 2 + triggering fetch()…');
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'fill', selector: '#edit-email', value: 'alex@example.com', delay: 0 });
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'select', selector: '#edit-topic', value: 'Other' });
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'fill', selector: '#edit-subject', value: 'ADR-08 Cookie Test', delay: 0 });
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'fill', selector: '#edit-message', value: 'Verified cross-origin iframe session continuity.', delay: 0 });
+        await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: TARGET_HOST, action: 'click', selector: '#ajax-verify-btn' });
+
+        if (!(await waitForSelector('#ajax-ok-marker', 5000))) {
+          updateLog(s3, 'error', 'AJAX XHR cookie check failed');
+          statusEl.textContent = 'FAIL: AJAX XHR cookie check failed';
+          window.__cookieWizardTestResult = { ok: false, step: 'ajax_cookie_check' };
+          return;
+        }
+        updateLog(s3, 'done', 'Page 2 filled + AJAX XHR cookie check passed ✓');
+        statusEl.textContent = 'PASS: Full multi-page + AJAX cookie wizard succeeded!';
+        window.__cookieWizardTestResult = { ok: true };
+      } finally {
+        runBtn.disabled = false;
+      }
+    }
+
+    runBtn.addEventListener('click', runTest);
+    pingExtension();
+  </script>
+</body>
+</html>

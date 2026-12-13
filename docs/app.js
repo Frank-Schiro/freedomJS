@@ -514,16 +514,15 @@ await freedomRequest({
   mimeType: 'application/pdf'
 });
 // -> { ok: true }`,
-    verify: `// 3. Wait for dynamic steps & verify values without reading page content
-const ready = await freedomRequest({
+    verify: `// 3. Check match count, paginate via index, wait, & verify without reading content
+const probe = await freedomRequest({
   command: 'IFRAME_ACTION',
   iframeUrl: 'house.gov',
-  action: 'waitFor',
-  selector: '#confirmation-banner',
-  visible: true,
-  timeoutMs: 8000
+  action: 'exists',
+  labelText: 'Address',
+  visible: true
 });
-// -> { ok: true, found: true }
+// -> { ok: true, exists: true, count: 2 } (paginate with index: 0, 1, ...)
 
 const check = await freedomRequest({
   command: 'IFRAME_ACTION',
@@ -588,8 +587,90 @@ const { frames } = await freedomRequest({ command: 'LIST_FRAMES' });`
     }
   });
 
+  // ADR-05 & ADR-06 CAPTCHA & Human-in-Loop Code Tabs
+  const handoffSnippets = {
+    captcha: `// ADR-05: Detect & solve hCaptcha, reCAPTCHA, Turnstile, or custom CAPTCHA
+// Works even when the host <iframe> is hidden (display: none)
+const status = await freedomRequest({
+  command: 'IFRAME_ACTION',
+  iframeUrl: 'house.gov',
+  action: 'detectCaptcha'
+});
+// -> { ok: true, detected: true, solved: false, provider: 'hcaptcha' }
+
+if (status.detected && !status.solved) {
+  // Promotes the live iframe in place into a 480x640 CAPTCHA-only Shadow DOM modal
+  const res = await freedomRequest({
+    command: 'IFRAME_ACTION',
+    iframeUrl: 'house.gov',
+    action: 'solveCaptcha',
+    timeoutMs: 300000
+  });
+  // -> { ok: true, detected: true, solved: true, provider: 'hcaptcha' }
+}
+
+// Optional live lifecycle updates from the extension
+window.addEventListener('message', ({ source, data }) => {
+  if (source === window && data?.channel === 'FREEDOMJS_CAPTCHA_EVENT') {
+    console.log(data.state, data.provider, data.host); // 'waiting' | 'solved' | 'cancelled' | 'timeout'
+  }
+});`,
+    manual: `// ADR-06: Human-in-loop full-form modal for login, 2FA, or final review
+// Surfaces the live iframe (up to 960x760) with verified origin attribution
+const step = await freedomRequest({
+  command: 'IFRAME_ACTION',
+  iframeUrl: 'house.gov',
+  action: 'manualStep',
+  title: 'Confirm Form Details',
+  message: 'Please review the pre-filled fields and click Submit.',
+  continueLabel: 'Done / Continue',
+  selector: '#edit-submit',                 // scroll into view on open
+  waitForSelector: '.confirmation-message', // optional zero-click auto-close
+  timeoutMs: 300000
+});
+// -> { ok: true, completed: true, autoCompleted: true }
+
+// Optional live lifecycle updates from the extension
+window.addEventListener('message', ({ source, data }) => {
+  if (source === window && data?.channel === 'FREEDOMJS_MANUAL_EVENT') {
+    console.log(data.state, data.host); // 'waiting' | 'completed' | 'cancelled' | 'timeout'
+  }
+});`
+  };
+
+  const handoffCodeContent = document.getElementById('handoffCodeContent');
+  const handoffTabs = document.querySelectorAll('.handoff-tab');
+  const copyHandoffBtn = document.getElementById('copyHandoffBtn');
+  let activeHandoffTab = 'captcha';
+
+  function renderHandoffCode(tabKey) {
+    activeHandoffTab = tabKey;
+    handoffCodeContent.textContent = handoffSnippets[tabKey];
+    handoffTabs.forEach(btn => {
+      const selected = btn.dataset.handoff === tabKey;
+      btn.classList.toggle('active', selected);
+      btn.setAttribute('aria-selected', String(selected));
+    });
+  }
+
+  handoffTabs.forEach(btn => {
+    btn.addEventListener('click', () => renderHandoffCode(btn.dataset.handoff));
+  });
+
+  copyHandoffBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(handoffSnippets[activeHandoffTab]);
+      copyHandoffBtn.textContent = 'Copied!';
+      setTimeout(() => { copyHandoffBtn.textContent = 'Copy'; }, 1400);
+    } catch (_) {
+      copyHandoffBtn.textContent = 'Failed';
+      setTimeout(() => { copyHandoffBtn.textContent = 'Copy'; }, 1400);
+    }
+  });
+
   // Initialize
   renderPopup();
   renderSetupCode('button');
   renderApiCode('fill');
+  renderHandoffCode('captcha');
 })();

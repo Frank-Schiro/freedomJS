@@ -9,8 +9,10 @@
     "declarativeNetRequest",
     "scripting",
     "webNavigation",
+    "webRequest",
     "alarms",
-    "tabs"
+    "tabs",
+    "cookies"
   ],
   "host_permissions": [
     "<all_urls>"

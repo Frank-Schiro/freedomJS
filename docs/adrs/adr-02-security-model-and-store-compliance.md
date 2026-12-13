@@ -32,10 +32,10 @@ Each registered site can be restricted to specific target domains (including wil
 - **Framing layer (`declarativeNetRequest`):** Each active site gets its own dynamic rule scoped by `initiatorDomains` (the registered site + its allowed targets for nested iframes) and `requestDomains` (the allowlist). Unlisted domains never have `X-Frame-Options` or `CSP` stripped.
 - **Execution layer (`handlePageRequest`):** Before any iframe action runs, `isTargetAllowed(target.url, entry.allowlist)` verifies the target frame's hostname matches the allowlist.
 
-### 4. Write-Only Return Contract (Booleans & Allowlisted Frame Names Only)
+### 4. Write-Only Return Contract (Booleans, Match Counts & Allowlisted Frame Names Only)
 To prevent scraping and data exfiltration, freedomJS enforces a strict return-value boundary:
 - All DOM-reading commands (`read`, text-returning `query`) are **forbidden**.
-- Every `IFRAME_ACTION` returns **only booleans** (`{ ok: boolean }`, plus `exists`, `found`, or `matched` booleans where applicable) — never page text, HTML, cookies, or input values.
+- Every `IFRAME_ACTION` returns **only booleans, match counts, or static CAPTCHA provider enums** (`{ ok: boolean }`, plus `exists`/`found`/`matched`/`detected`/`solved`/`completed` booleans, `count: number` on `exists` for ambiguity checks and `index` pagination, and static provider enums on CAPTCHA actions) — never page text, HTML, attributes, cookies, CAPTCHA tokens, or input values. Note that `exists().count` introduces zero new information capability beyond existing `exists` + `index` probing; it simply eliminates unnecessary round-trips.
 - The single metadata exception is `LIST_FRAMES`, which returns `{ frameId, parentFrameId, name, host }` strictly for subframes matching the site's allowlist (omitting full URLs, paths, and query strings) so multi-frame workflows can target nested iframes by name or ID.
 
 ### 5. Bundled Command Whitelist (Why This Meets Chrome & Firefox Store Guidelines)

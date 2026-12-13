@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>freedomJS — 2-Page Congress Contact Form Demo (Silicon Valley)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    header {
+      padding: 10px 14px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .title {
+      font-weight: 700;
+      font-size: 14px;
+      color: #f8fafc;
+    }
+    .badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge.ok { background: #064e3b; color: #34d399; }
+    .badge.off { background: #7f1d1d; color: #fca5a5; }
+    select, input[type="text"] {
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 12px;
+    }
+    #pairingToken { width: 150px; font-family: monospace; font-size: 11px; }
+    button {
+      padding: 7px 11px;
+      border: none;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .primary { background: #4f46e5; color: #fff; }
+    .primary:hover:not(:disabled) { background: #4338ca; }
+    .connect { background: #0891b2; color: #fff; }
+    .connect:hover:not(:disabled) { background: #0e7490; }
+    .danger { background: #b91c1c; color: #fff; }
+    .danger:hover:not(:disabled) { background: #991b1b; }
+    .secondary { background: #334155; color: #f1f5f9; }
+    .secondary:hover:not(:disabled) { background: #475569; }
+    .toggle-headless { background: #0f766e; color: #f0fdfa; }
+    .toggle-headless:hover:not(:disabled) { background: #115e59; }
+    .toggle-headless.is-hidden { background: #d97706; color: #fffbeb; }
+    .toggle-headless.is-hidden:hover:not(:disabled) { background: #b45309; }
+    #status { font-size: 12px; color: #94a3b8; margin-left: 4px; }
+
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+    aside {
+      width: 330px;
+      background: #111827;
+      border-right: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .aside-head {
+      padding: 10px 12px;
+      border-bottom: 1px solid #1f2937;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
+    }
+    .note {
+      padding: 8px 12px;
+      font-size: 11px;
+      line-height: 1.45;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      color: #cbd5e1;
+    }
+    .note strong { color: #fcd34d; }
+    #stepList {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      margin: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .step {
+      padding: 7px 9px;
+      border-radius: 6px;
+      border: 1px solid #1f2937;
+      background: #0f172a;
+      font-size: 12px;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .step.running { border-color: #6366f1; background: #1e1b4b; }
+    .step.done { border-color: #065f46; background: #022c22; }
+    .step.error { border-color: #991b1b; background: #450a0a; }
+    .step-icon {
+      width: 16px;
+      text-align: center;
+      flex-shrink: 0;
+      font-weight: 700;
+    }
+    .step-body { min-width: 0; flex: 1; }
+    .step-label { font-weight: 600; color: #f8fafc; }
+    .step-val {
+      font-family: monospace;
+      font-size: 11px;
+      color: #94a3b8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .step-meta {
+      font-size: 10px;
+      color: #64748b;
+      margin-top: 2px;
+    }
+    .step.done .step-meta { color: #34d399; }
+    .step.error .step-meta { color: #fca5a5; }
+    iframe {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #fff;
+    }
+    .headless-panel {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 32px;
+      text-align: center;
+      background: #0b1120;
+      color: #cbd5e1;
+    }
+    .headless-panel.active { display: flex; }
+    .headless-badge {
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #38bdf8;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .headless-panel h2 {
+      margin: 4px 0 0;
+      font-size: 18px;
+      color: #f8fafc;
+    }
+    .headless-panel p {
+      margin: 0;
+      max-width: 440px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #94a3b8;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="title">freedomJS — 2-Page Congress Contact Demo</span>
+    <span id="connBadge" class="badge off">Not Connected</span>
+    <button id="connectBtn" class="connect">Connect freedomJS</button>
+    <input id="pairingToken" type="text" readonly title="Token (auto-detected via window.freedomJSConfig)">
+    <select id="speedSelect" title="Typing speed">
+      <option value="35" selected>Watch Live (35ms/char)</option>
+      <option value="12">Fast (12ms/char)</option>
+      <option value="0">Instant (0ms)</option>
+    </select>
+    <button id="runBtn" class="primary" disabled>Run 2-Page Demo</button>
+    <button id="manualBtn" class="secondary" disabled>Test Manual Step</button>
+    <button id="stopBtn" class="danger" disabled>Stop</button>
+    <button id="reloadFrameBtn" class="secondary">Reload Iframe</button>
+    <button id="hideIframeBtn" class="toggle-headless" type="button">Hide Iframe (Headless)</button>
+    <span id="status"></span>
+  </header>
+
+  <div class="workspace">
+    <aside>
+      <div class="aside-head">
+        <span>2-Page Automation Steps</span>
+        <span id="progressText">0 / 12</span>
+      </div>
+      <div class="note">
+        <strong>100% Fake Test Data · Public Landmark Address · No Final Submission.</strong>
+        Page 1 looks up San Jose City Hall (<code>200 E Santa Clara St, San Jose, CA</code>) on <code>lofgren.house.gov</code>; Page 2 fills fake constituent info, runs <code>detectCaptcha</code> → <code>solveCaptcha</code>, advances, and opens <code>manualStep</code>.
+      </div>
+      <ul id="stepList"></ul>
+    </aside>
+
+    <div id="headlessPanel" class="headless-panel">
+      <span class="headless-badge">Headless Mode · Iframe Hidden</span>
+      <h2>Running in the background</h2>
+      <p>
+        The <code>lofgren.house.gov</code> iframe is hidden (<code>display: none</code>).
+        Both pages still fill &amp; verify headlessly, and when hCaptcha or a manual review step is reached,
+        freedomJS pops up the extension modal automatically and resumes once finished.
+      </p>
+    </div>
+
+    <iframe
+      id="targetFrame"
+      name="congress-contact-frame"
+      src="about:blank"
+      title="Congresswoman Zoe Lofgren Contact Form">
+    </iframe>
+  </div>
+
+  <script>
+    const TARGET_URL = 'https://lofgren.house.gov/address_authentication?form=/contact';
+    const TARGET_HOST = 'lofgren.house.gov';
+    const REQUESTED_ALLOWLIST = ['*.house.gov'];
+    const TOKEN_STORAGE_KEY = 'freedomjs_congress_demo_secret';
+
+    // Page 1: Public commercial/municipal landmark (San Jose City Hall, CA-18)
+    // Page 2: 100% fake constituent info — never submitted
+    const FILL_STEPS = [
+      { label: 'P1 · Street Address', action: 'fill',         selector: '#edit-address-lookup-address-line1',       value: '200 E Santa Clara St' },
+      { label: 'P1 · City',           action: 'fill',         selector: '#edit-address-lookup-locality',            value: 'San Jose' },
+      { label: 'P1 · State',          action: 'select',       selector: '#edit-address-lookup-administrative-area', value: 'CA' },
+      { label: 'P1 · Go To Next Step', action: 'goToPage2',   selector: '#edit-submit',                             value: 'Submit address lookup → Page 2' },
+      { label: 'P2 · Prefix',         action: 'select',       selector: '#edit-honorific-2',                        value: 'Dr.' },
+      { label: 'P2 · First Name',     action: 'fill',         selector: '#edit-first-name-2',                       value: 'Alex' },
+      { label: 'P2 · Middle Init.',   action: 'fill',         selector: '#edit-mi-2',                               value: 'Q' },
+      { label: 'P2 · Last Name',      action: 'fill',         selector: '#edit-last-name-2',                        value: 'Testperson' },
+      { label: 'P2 · Suffix',         action: 'select',       selector: '#edit-suffix-2',                           value: 'Jr.' },
+      { label: 'P2 · CAPTCHA Check',  action: 'captcha',      selector: '',                                         value: 'detectCaptcha → solveCaptcha modal' },
+      { label: 'P2 · Next Page',      action: 'nextPage',     selector: '#edit-wizard-next',                        value: 'Click Next Page (auto-continue)' },
+      { label: 'P2 · Manual Review',  action: 'manualReview', selector: '',                                         value: 'manualStep modal (no final submit)' }
+    ];
+
+    let secret = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!secret) {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      secret = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(TOKEN_STORAGE_KEY, secret);
+    }
+
+    // Auto-detected by freedomJS on page load / toolbar icon click
+    window.freedomJSConfig = () => ({
+      token: secret,
+      allowlist: REQUESTED_ALLOWLIST
+    });
+
+    const tokenEl = document.getElementById('pairingToken');
+    const connBadge = document.getElementById('connBadge');
+    const statusEl = document.getElementById('status');
+    const frame = document.getElementById('targetFrame');
+    const runBtn = document.getElementById('runBtn');
+    const manualBtn = document.getElementById('manualBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const speedSelect = document.getElementById('speedSelect');
+    const stepListEl = document.getElementById('stepList');
+    const progressText = document.getElementById('progressText');
+    const hideIframeBtn = document.getElementById('hideIframeBtn');
+    const headlessPanel = document.getElementById('headlessPanel');
+
+    tokenEl.value = secret;
+
+    const stepEls = FILL_STEPS.map((step, idx) => {
+      const li = document.createElement('li');
+      li.className = 'step';
+      li.innerHTML = `
+        <span class="step-icon">○</span>
+        <div class="step-body">
+          <div class="step-label">${idx + 1}. ${step.label}</div>
+          <div class="step-val">${step.value}</div>
+          <div class="step-meta">Pending (${step.action})</div>
+        </div>
+      `;
+      stepListEl.appendChild(li);
+      return li;
+    });
+
+    function setStepState(idx, state, metaText) {
+      const li = stepEls[idx];
+      li.className = `step ${state}`;
+      const icon = state === 'running' ? '▶' : state === 'done' ? '✓' : state === 'error' ? '✕' : '○';
+      li.querySelector('.step-icon').textContent = icon;
+      li.querySelector('.step-meta').textContent = metaText;
+      li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+
+    function resetSteps() {
+      FILL_STEPS.forEach((step, idx) => setStepState(idx, '', `Pending (${step.action})`));
+      progressText.textContent = `0 / ${FILL_STEPS.length}`;
+    }
+
+    let reqSeq = 0;
+    const pending = new Map();
+
+    window.addEventListener('message', event => {
+      if (event.source !== window) return;
+      const msg = event.data;
+      if (!msg) return;
+      if (msg.channel === 'FREEDOMJS_READY') {
+        checkConnection();
+        return;
+      }
+      if (msg.channel === 'FREEDOMJS_CONNECT_COMPLETE') {
+        statusEl.textContent = msg.approved ? 'Approved in freedomJS!' : 'Connection declined in freedomJS';
+        if (msg.approved) checkConnection();
+        return;
+      }
+      if (msg.channel === 'FREEDOMJS_CAPTCHA_EVENT') {
+        if (msg.state === 'waiting') {
+          statusEl.textContent = `CAPTCHA (${msg.provider || 'unknown'}) detected — solve in the freedomJS modal to continue…`;
+        } else if (msg.state === 'solved') {
+          statusEl.textContent = `CAPTCHA (${msg.provider || 'unknown'}) solved — resuming automation!`;
+        } else if (msg.state === 'cancelled') {
+          statusEl.textContent = 'CAPTCHA modal cancelled by user.';
+        } else if (msg.state === 'timeout') {
+          statusEl.textContent = 'CAPTCHA solve timed out.';
+        }
+        return;
+      }
+      if (msg.channel === 'FREEDOMJS_MANUAL_EVENT') {
+        if (msg.state === 'waiting') {
+          statusEl.textContent = 'Manual step open in freedomJS modal — waiting for user…';
+        } else if (msg.state === 'completed') {
+          statusEl.textContent = 'Manual step completed — resuming!';
+        } else if (msg.state === 'cancelled') {
+          statusEl.textContent = 'Manual step cancelled by user.';
+        } else if (msg.state === 'timeout') {
+          statusEl.textContent = 'Manual step timed out.';
+        }
+        return;
+      }
+      if (msg.channel === 'FREEDOMJS_RES' && pending.has(msg.id)) {
+        const { resolve, timer } = pending.get(msg.id);
+        clearTimeout(timer);
+        pending.delete(msg.id);
+        resolve(msg);
+      }
+    });
+
+    function freedomRequest(body, timeoutMs = 15000) {
+      return new Promise(resolve => {
+        const id = `req-${++reqSeq}`;
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          resolve({ ok: false, error: 'No response from freedomJS (is it installed & paired?)' });
+        }, timeoutMs);
+        pending.set(id, { resolve, timer });
+        window.postMessage(
+          { channel: 'FREEDOMJS_REQ', id, token: secret, ...body },
+          window.location.origin
+        );
+      });
+    }
+
+    function sleep(ms) {
+      return new Promise(r => setTimeout(r, ms));
+    }
+
+    let wasConnected = false;
+    let isRunning = false;
+    let abortRun = false;
+    let autoRanOnce = false;
+    let iframeHidden = false;
+
+    function setIframeHidden(hidden) {
+      iframeHidden = Boolean(hidden);
+      frame.style.display = iframeHidden ? 'none' : '';
+      headlessPanel.classList.toggle('active', iframeHidden);
+      hideIframeBtn.textContent = iframeHidden ? 'Show Iframe' : 'Hide Iframe (Headless)';
+      hideIframeBtn.classList.toggle('is-hidden', iframeHidden);
+    }
+
+    function loadTargetFrame() {
+      frame.src = TARGET_URL;
+    }
+
+    async function checkConnection() {
+      const res = await freedomRequest({ command: 'PING' }, 1500);
+      if (res.ok && res.connected) {
+        const hrs = Math.max(0, (res.expiresAt - Date.now()) / 3600000).toFixed(1);
+        const scope = res.allowlist?.length ? res.allowlist.join(', ') : 'all';
+        connBadge.textContent = `Connected (${hrs}h · ${scope})`;
+        connBadge.className = 'badge ok';
+        runBtn.disabled = isRunning;
+        manualBtn.disabled = false;
+
+        if (!wasConnected) {
+          wasConnected = true;
+          statusEl.textContent = 'Connected! Loading lofgren.house.gov address lookup…';
+          loadTargetFrame();
+          if (!autoRanOnce) {
+            autoRanOnce = true;
+            runFillDemo();
+          }
+        }
+      } else {
+        wasConnected = false;
+        connBadge.textContent = 'Not Connected';
+        connBadge.className = 'badge off';
+        runBtn.disabled = true;
+        manualBtn.disabled = true;
+        statusEl.textContent = res.error || 'Click "Connect freedomJS" to approve *.house.gov';
+      }
+      return res;
+    }
+
+    async function waitForSelectorInFrame(selector, timeoutMs = 20000) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline && !abortRun) {
+        const res = await freedomRequest({
+          command: 'IFRAME_ACTION',
+          iframeUrl: TARGET_HOST,
+          action: 'exists',
+          selector
+        }, 3000);
+        if (res.ok && res.exists) return true;
+        await sleep(500);
+      }
+      return false;
+    }
+
+    async function runFillDemo() {
+      if (isRunning) return;
+      isRunning = true;
+      abortRun = false;
+      runBtn.disabled = true;
+      stopBtn.disabled = false;
+      resetSteps();
+
+      statusEl.textContent = 'Waiting for Page 1 (Address Lookup) in iframe…';
+      const p1Ready = await waitForSelectorInFrame('#edit-address-lookup-address-line1', 20000);
+      if (!p1Ready || abortRun) {
+        statusEl.textContent = abortRun ? 'Stopped.' : 'Timed out waiting for Address Lookup form.';
+        isRunning = false;
+        runBtn.disabled = !wasConnected;
+        stopBtn.disabled = true;
+        return;
+      }
+
+      const delay = Number(speedSelect.value);
+      let completed = 0;
+
+      for (let i = 0; i < FILL_STEPS.length; i++) {
+        if (abortRun) {
+          statusEl.textContent = `Stopped at step ${i + 1}.`;
+          break;
+        }
+        const step = FILL_STEPS[i];
+        setStepState(i, 'running', `${step.action}…`);
+        statusEl.textContent = `Step ${i + 1}/${FILL_STEPS.length}: ${step.label}…`;
+
+        if (step.action === 'goToPage2') {
+          const clickRes = await freedomRequest({
+            command: 'IFRAME_ACTION',
+            iframeUrl: TARGET_HOST,
+            action: 'click',
+            selector: step.selector
+          }, 10000);
+          if (!clickRes.ok) {
+            setStepState(i, 'error', clickRes.error || 'click failed');
+            statusEl.textContent = `Error clicking Go To Next Step: ${clickRes.error || 'failed'}`;
+            break;
+          }
+          setStepState(i, 'running', 'Waiting for Page 2 (/contact) to load…');
+          const p2Ready = await waitForSelectorInFrame('#edit-honorific-2', 20000);
+          if (!p2Ready || abortRun) {
+            setStepState(i, 'error', abortRun ? 'Stopped' : 'Page 2 timed out');
+            statusEl.textContent = abortRun ? 'Stopped.' : 'Timed out waiting for Page 2 contact form.';
+            break;
+          }
+          completed++;
+          setStepState(i, 'done', 'Loaded Page 2 contact form ✓');
+          progressText.textContent = `${completed} / ${FILL_STEPS.length}`;
+          continue;
+        }
+
+        if (step.action === 'captcha') {
+          const detRes = await freedomRequest({
+            command: 'IFRAME_ACTION',
+            iframeUrl: TARGET_HOST,
+            action: 'detectCaptcha'
+          }, 10000);
+
+          if (!detRes.ok) {
+            setStepState(i, 'error', detRes.error || 'detectCaptcha failed');
+            statusEl.textContent = `Error detecting CAPTCHA: ${detRes.error || 'failed'}`;
+            break;
+          }
+
+          if (!detRes.detected || detRes.solved) {
+            completed++;
+            setStepState(i, 'done', detRes.detected ? `${detRes.provider} already solved ✓` : 'No CAPTCHA detected ✓');
+            progressText.textContent = `${completed} / ${FILL_STEPS.length}`;
+            continue;
+          }
+
+          setStepState(i, 'running', `${detRes.provider} detected — waiting in modal…`);
+          statusEl.textContent = `Detected ${detRes.provider} — complete it in the freedomJS modal…`;
+
+          const solveRes = await freedomRequest({
+            command: 'IFRAME_ACTION',
+            iframeUrl: TARGET_HOST,
+            action: 'solveCaptcha',
+            timeoutMs: 300000
+          }, 310000);
+
+          if (solveRes.ok && solveRes.solved) {
+            completed++;
+            setStepState(i, 'done', `${solveRes.provider || detRes.provider} solved ✓`);
+            progressText.textContent = `${completed} / ${FILL_STEPS.length}`;
+          } else {
+            const reason = solveRes.cancelled ? 'Cancelled by user' : (solveRes.error || 'Not solved');
+            setStepState(i, 'error', reason);
+            statusEl.textContent = `Stopped at CAPTCHA: ${reason}`;
+            break;
+          }
+          continue;
+        }
+
+        if (step.action === 'nextPage') {
+          await freedomRequest({
+            command: 'IFRAME_ACTION',
+            iframeUrl: TARGET_HOST,
+            action: 'scroll',
+            selector: step.selector,
+            block: 'center'
+          }, 5000);
+
+          const clickRes = await freedomRequest({
+            command: 'IFRAME_ACTION',
+            iframeUrl: TARGET_HOST,
+            action: 'click',
+            selector: step.selector
+          }, 10000);
+
+          if (clickRes.ok) {
+            completed++;
+            setStepState(i, 'done', 'Clicked Next Page ✓');
+            progressText.textContent = `${completed} / ${FILL_STEPS.length}`;
+            await sleep(1200);
+          } else {
+            setStepState(i, 'error', clickRes.error || 'click failed');
+            statusEl.textContent = `Error clicking Next Page: ${clickRes.error || 'failed'}`;
+            break;
+          }
+          continue;
+        }
+
+        if (step.action === 'manualReview') {
+          setStepState(i, 'running', 'Waiting for user in manualStep modal…');
+          const manualRes = await freedomRequest({
+            command: 'IFRAME_ACTION',
+            iframeUrl: TARGET_HOST,
+            action: 'manualStep',
+            title: 'Confirm Form Details',
+            message: 'Please review the form details below (do not submit fake test data) and click Done when ready.',
+            continueLabel: 'Done',
+            timeoutMs: 300000
+          }, 310000);
+
+          if (manualRes.ok && manualRes.completed) {
+            completed++;
+            setStepState(i, 'done', 'User confirmed ✓');
+            progressText.textContent = `${completed} / ${FILL_STEPS.length}`;
+            statusEl.textContent = `Done! ${completed}/${FILL_STEPS.length} steps complete (not submitted).`;
+          } else {
+            const reason = manualRes.cancelled ? 'Cancelled by user' : (manualRes.error || 'Not completed');
+            setStepState(i, 'error', reason);
+            statusEl.textContent = `Manual review stopped: ${reason}`;
+          }
+          continue;
+        }
+
+        await freedomRequest({
+          command: 'IFRAME_ACTION',
+          iframeUrl: TARGET_HOST,
+          action: 'scroll',
+          selector: step.selector,
+          block: 'center'
+        }, 5000);
+
+        const actionCmd = {
+          command: 'IFRAME_ACTION',
+          iframeUrl: TARGET_HOST,
+          action: step.action,
+          selector: step.selector,
+          value: step.value
+        };
+        if (step.action === 'fill') {
+          actionCmd.delay = delay;
+        }
+
+        const actRes = await freedomRequest(actionCmd, 20000);
+        if (!actRes.ok) {
+          setStepState(i, 'error', actRes.error || `${step.action} failed`);
+          statusEl.textContent = `Error on ${step.label}: ${actRes.error || 'failed'}`;
+          continue;
+        }
+
+        const verRes = await freedomRequest({
+          command: 'IFRAME_ACTION',
+          iframeUrl: TARGET_HOST,
+          action: 'verify',
+          selector: step.selector,
+          expected: step.value
+        }, 5000);
+
+        if (verRes.ok && verRes.matched) {
+          completed++;
+          setStepState(i, 'done', `${step.action} ok · verified ✓`);
+        } else {
+          setStepState(i, 'error', `${step.action} ok · verify mismatch`);
+        }
+        progressText.textContent = `${completed} / ${FILL_STEPS.length}`;
+
+        if (delay > 0) await sleep(150);
+      }
+
+      isRunning = false;
+      runBtn.disabled = !wasConnected;
+      stopBtn.disabled = true;
+    }
+
+    hideIframeBtn.addEventListener('click', () => {
+      setIframeHidden(!iframeHidden);
+    });
+
+    document.getElementById('connectBtn').addEventListener('click', () => {
+      window.postMessage(
+        { channel: 'FREEDOMJS_CONNECT', token: secret, allowlist: REQUESTED_ALLOWLIST },
+        window.location.origin
+      );
+      statusEl.textContent = 'Requested freedomJS connection — approve in popup';
+    });
+
+    runBtn.addEventListener('click', runFillDemo);
+
+    manualBtn.addEventListener('click', async () => {
+      statusEl.textContent = 'Opening manualStep modal…';
+      const res = await freedomRequest({
+        command: 'IFRAME_ACTION',
+        iframeUrl: TARGET_HOST,
+        action: 'manualStep',
+        title: 'Confirm Form Details',
+        message: 'Can you confirm the details of the form and click Done when ready? (Works even in Headless mode!)',
+        continueLabel: 'Done / Continue',
+        timeoutMs: 300000
+      }, 310000);
+      statusEl.textContent = res.ok && res.completed
+        ? 'Manual step completed ✓'
+        : (res.cancelled ? 'Manual step cancelled.' : `Manual step error: ${res.error || 'failed'}`);
+    });
+
+    stopBtn.addEventListener('click', () => {
+      abortRun = true;
+    });
+
+    document.getElementById('reloadFrameBtn').addEventListener('click', () => {
+      abortRun = true;
+      resetSteps();
+      loadTargetFrame();
+      statusEl.textContent = 'Iframe reloaded to Page 1.';
+    });
+
+    setTimeout(checkConnection, 400);
+  </script>
+</body>
+</html>
