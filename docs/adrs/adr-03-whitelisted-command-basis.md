@@ -13,7 +13,7 @@ This basis set was derived directly from auditing real webform automation patter
 
 ## Decision
 
-Standardize the freedomJS protocol on **2 session/discovery commands** (`PING`, `LIST_FRAMES`) and **13 whitelisted write-only DOM actions** (`IFRAME_ACTION`), all executing inside the target iframe's isolated world (`runIframeAction` in `src/background.js`). Any action name outside this list is rejected with `{ ok: false, error: "Action not allowed: <name>" }`.
+Standardize the freedomJS protocol on **2 session/discovery commands** (`PING`, `LIST_FRAMES`) and **16 whitelisted write-only DOM actions** (`IFRAME_ACTION`), all executing inside the target iframe's isolated world (`src/background.js`). Any action name outside this list is rejected with `{ ok: false, error: "Action not allowed: <name>" }`.
 
 ### 1. Session & Frame Discovery Commands
 
@@ -33,7 +33,7 @@ Standardize the freedomJS protocol on **2 session/discovery commands** (`PING`, 
   - `labelText` — matches `<label>` (resolving `.control` / `for`) or `<fieldset><legend>`
   - `visible` — boolean; when `true`, requires `getClientRects().length > 0` and `visibility !== 'hidden'`
 
-### 3. The 13 Whitelisted Write-Only Actions
+### 3. The 16 Whitelisted Write-Only Actions
 
 | # | Action | Parameters | Behavior | Return Shape |
 |---|---|---|---|---|
@@ -50,6 +50,9 @@ Standardize the freedomJS protocol on **2 session/discovery commands** (`PING`, 
 | 11 | `upload` | target params, `base64`, `filename?`, `mimeType?` | Walk up to 6 parent hops to locate `input[type=file]`, construct `Blob` → `File` → `DataTransfer`, assign `input.files`, dispatch `input`/`change` | `{ ok: boolean }` |
 | 12 | `verify` | target params, `expected`/`value`, `checked?`, `hasFiles?` | Boolean-only post-action assertion (exact trim match, digits-only fallback for masked phones/numbers, checked state, or file presence) | `{ ok: true, matched: boolean }` |
 | 13 | `scroll` | target params, `block?` (default `'center'`) | `scrollIntoView({ block, inline: 'nearest' })` | `{ ok: boolean }` |
+| 14 | `detectCaptcha` | `captchaSelector?` (optional custom CSS selector) | Run static, bundled detectors for visible hCaptcha, reCAPTCHA, Cloudflare Turnstile, or custom selector (handles hidden host iframes without false-positiving on invisible/off-screen placeholders) | `{ ok: true, detected: boolean, solved: boolean, provider: 'hcaptcha' \| 'recaptcha' \| 'turnstile' \| 'custom' \| null }` |
+| 15 | `solveCaptcha` | `captchaSelector?`, `timeoutMs?` (default `300000`, max `600000`) | If an unsolved CAPTCHA is detected, focus the tab, promote the live `<iframe>` into an extension-owned Shadow DOM modal (preserving all form state without reparenting), scroll the CAPTCHA into view, poll every `1.2s` until solved/cleared/user-confirmed/cancelled, restore the iframe, and relay `FREEDOMJS_CAPTCHA_EVENT` status updates | `{ ok: boolean, detected: boolean, solved: boolean, provider, cancelled?: boolean, timedOut?: boolean }` |
+| 16 | `manualStep` | `title?`, `message?`, `continueLabel?`, `selector?`, `waitForSelector?`, `waitForGone?`, `waitForNavigation?`, `timeoutMs?` (default `300000`, max `600000`) | Present the full live `<iframe>` in an extension-owned Shadow DOM modal (preserving form state and working even when the iframe is hidden/headless) with clear origin attribution and custom instructions for login/2FA, error recovery, or final review; auto-closes on optional condition or when the user clicks Done/Cancel and relays `FREEDOMJS_MANUAL_EVENT` | `{ ok: boolean, completed: boolean, autoCompleted?: boolean, cancelled?: boolean, timedOut?: boolean }` |
 
 ## Consequences
 
