@@ -40,7 +40,11 @@ You do **not** need to read `manifest.base.json`, `build.py`, `examples/google-t
   - `IFRAME_ACTION` → resolves target frame (`frameId`, `iframeUrl`, or `frameIndex`), checks `isTargetAllowed(target.url, allowlist)`, and runs `runIframeAction(msg)` in the iframe's isolated world.
 - **13 Write-Only, Boolean-Return Actions (`runIframeAction`):**
   `exists`, `waitFor`, `fill` (alias `type`), `select`, `searchSelect`, `click`, `check`, `pressKey`, `submit`, `setSlider`, `upload`, `verify`, `scroll`.
-  - **Strict rule:** Never return page text, input values, or HTML (`read` and `query` are intentionally disallowed). See `docs/adrs/adr-02-security-model-and-store-compliance.md` and `docs/adrs/adr-03-whitelisted-command-basis.md` for security guarantees and full command spec.
+  - Shared target params: `selector`, `index`, `within`, `text`, `labelText`, `visible`; frame targeting: `frameId`, `iframeUrl`, or `frameIndex`.
+  - **Strict rule (ADR-02):** Never return page text, input values, or HTML (`read` and `query` are disallowed). Only booleans (`{ ok }`, `exists`, `found`, `matched`) and allowlisted frame names (`LIST_FRAMES`) are returned. No `eval` / remote code — all actions are statically bundled to meet Chrome Web Store and Firefox AMO MV3 policies.
+- **Website Integration Contract:**
+  - Auto-detect: `window.freedomJSConfig = () => ({ token, allowlist })` (probed when user clicks toolbar icon).
+  - Connect button: `window.postMessage({ channel: 'FREEDOMJS_CONNECT', token, allowlist }, location.origin)` (opens approval popup; `FREEDOMJS_DETECT` → `FREEDOMJS_INSTALLED`).
 - **Popup message types (`handleMessage`):** Guarded by `sender.url.startsWith(ext.runtime.getURL(''))`: `POPUP_GET_SITES`, `POPUP_PROBE_TAB`, `POPUP_GET_PENDING`, `POPUP_CLEAR_PENDING`, `POPUP_REGISTER`, `POPUP_UPDATE_ALLOWLIST`, `POPUP_EXTEND`, `POPUP_TOGGLE_DISABLE`, `POPUP_REMOVE`.
 
 ### `src/bridge.js` & `src/connect.js`
@@ -52,12 +56,16 @@ You do **not** need to read `manifest.base.json`, `build.py`, `examples/google-t
 - On open: handles `?pending=1` (from Connect button) or probes `window.freedomJSConfig` via `POPUP_PROBE_TAB` when active tab is unregistered, auto-filling `#originInput`, `#tokenInput`, `#allowlistInput` with `#detectBanner`.
 - Key DOM IDs: `#detectBanner`, `#currentSiteCard`, `#curAllowlistInput`, `#curSaveAllowlist`, `#curAdd1h`, `#curAdd24h`, `#curToggle`, `#curDelete`, `#toggleAddBtn`, `#addSiteCard`, `#originInput`, `#tokenInput`, `#allowlistInput`, `#addBtn`, `#sitesTable`, `#sitesBody`, `#siteCount`, `#emptyState`, `#feedback`.
 
-### Packaging, Docs & Demo
+### Packaging, Landing Page, Docs & Demo
 - `manifest.base.json` — Shared MV3 permissions + static `connect.js` content script.
 - `build.py` — Emits `dist/chrome/` + `dist/freedomjs-chrome.zip` and `dist/firefox/` + `dist/freedomjs-firefox.zip`.
 - `Makefile` & `requirements.txt` — `make install`, `make build`, `make clean`.
+- `docs/index.html`, `docs/styles.css`, `docs/app.js` — GitHub Pages landing site with interactive toolbar icon modal preview.
 - `examples/google-test.html` — Single-page test site using `window.freedomJSConfig`, Connect button, `fill` + `verify` against real `https://www.google.com`.
-- `docs/adrs/adr-01-token-scoped-iframe-automation.md`, `docs/adrs/adr-02-security-model-and-store-compliance.md`, `docs/adrs/adr-03-whitelisted-command-basis.md`.
+- **ADRs (in order):**
+  1. `docs/adrs/adr-01-token-scoped-iframe-automation.md` — Core MV3 dual-browser architecture.
+  2. `docs/adrs/adr-02-security-model-and-store-compliance.md` — Security model (booleans/frame-names only, wildcard allowlists, user approval, Chrome/Firefox store compliance without `eval`).
+  3. `docs/adrs/adr-03-whitelisted-command-basis.md` — Full 13-command whitelist specification + `PING` / `LIST_FRAMES`.
 
 ## Critical Browser Gotchas (Do Not Regress)
 
