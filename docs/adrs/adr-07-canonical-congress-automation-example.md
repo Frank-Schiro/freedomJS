@@ -66,12 +66,37 @@ Maintain two Congress example pages in `examples/`:
    - *Fix:* Filter `labelText`-resolved controls through `isVisible(target)` when `spec.visible` is `true` in `src/background.js`.
 
 10. **Drupal EVO Composite Address Field Naming & Custom `form=` Paths:**
-    - *Pitfall:* Drupal EVO Page 2 labels Line 1 simply `"Address"` (`name="address_2[address]"`) rather than `"Street Address"`; some offices also use custom `form=` paths (e.g. `degette.house.gov` uses `/contact/e-mail-diana` instead of `/contact`), and retiring offices (`davis.house.gov`) redirect `/contact` to a retirement notice while some sites (`evans.house.gov`) sit behind strict WAF `403 Forbidden` rules.
-    - *Fix:* Added `input[name$="[address]" i]` and `{ labelText: 'Address' }` to `street` candidates, updated `degette`'s `form=` path, and relied on `manualStep` fallback for WAF/retired/bespoke pages.
+    - *Pitfall:* Drupal EVO Page 2 labels Line 1 simply `"Address"` (`name="address_2[address]"`) rather than `"Street Address"`; some offices also use custom `form=` paths behind a `/contact` landing page (`degette.house.gov` → `/email-diana-form`, `boyle.house.gov` → `/contact/email`), retiring offices (`davis.house.gov`) redirect `/contact` to a retirement notice, and some sites (`evans.house.gov`) sit behind strict WAF `403 Forbidden` rules.
+    - *Fix:* Added `input[name$="[address]" i]` and `{ labelText: 'Address' }` to `street` candidates, updated `degette` and `boyle` `form=` paths, replaced retired `davis` → `krishnamoorthi` (IL-08) and WAF-blocked `evans` → `boyle` (PA-02), and relied on `manualStep` fallback for WAF/retired/bespoke pages.
 
 11. **Single-Hop Wizard Stopping Short of 4-Page Drupal EVO Forms:**
-    - *Pitfall:* A single `if (wizNext)` check stopped at Page 2 on 4-page Drupal EVO wizards (`pelosi.house.gov`, `lofgren.house.gov`).
+    - *Pitfall:* A single `if (wizNext)` check stopped at Page 2 on 4-page Drupal EVO wizards (`pelosi.house.gov`, `lofgren.house.gov`, `salazar.house.gov`, `boyle.house.gov`).
     - *Fix:* Replaced with a bounded N-page wizard loop (`MAX_WIZARD_PAGES = 6`) with generic anchor-disappearance transition detection and overflow handoff if more pages than expected remain.
+
+12. **Google Places Autocomplete (`keyCode`/`preventDefault`) & Progressive-Disclosure Accordions (Indigov):**
+    - *Pitfall:* On Indigov (`nikemawilliams.house.gov`), Step 1 is a buttonless Google Places district check (`.pac-item`) that expects standard `keyCode`/`which` (`40` for `ArrowDown`, `13` for `Enter`) and calls `event.preventDefault()` on `Enter` (previously `pressKey` unconditionally called `form.requestSubmit()` on `Enter` and omitted `keyCode`). After selecting the address, Indigov expands 4 pre-filled address inputs + a revealed `next` button in a **progressive-disclosure accordion** where prior-step inputs remain visible and completed `next` buttons become `:disabled`.
+    - *Fix:* Updated `pressKey` in `src/background.js` to include `keyCode`/`which` and respect `preventDefault()` before calling `requestSubmit()`. In the demo, matched only enabled (`:not([disabled])`) `Next` buttons, detected accordion expansion vs page replacement, and tracked pre-filled + filled control counts accurately so all 15/15 fields pass with 0 extra fields.
+
+13. **Nested Cross-Host Fireside Iframes (`*forms.house.gov`):**
+    - *Pitfall:* Some offices (`krishnamoorthi.house.gov/contact`) embed a nested Fireside form iframe on a separate `*.house.gov` host (`krishnamoorthiforms.house.gov`) with a ZIP+4 gate.
+    - *Fix:* `discoverActiveFrame()` via `LIST_FRAMES` ranks nested allowlisted subframes (`parentFrameId !== 0`) containing visible inputs first, seamlessly targeting the inner `*forms.house.gov` frame with zero site-specific logic.
+
+## Cross-Platform Verification & Generic Completion Strategy (11/11 Presets)
+
+All 11 presets across 4 platforms pass end-to-end with **0 extra fields detected** and **no unnecessary `manualStep` prompts**:
+
+| Platform | Verified Presets | Gate Pattern | Progression | Controls & CAPTCHA |
+|---|---|---|---|---|
+| **Drupal EVO** | `lofgren`, `pelosi`, `salazar`, `boyle` (4-page); `degette` (1-page) | Street + City + State + `Go To Next Step` | 1-page or 4-page server wizard (DOM replaced) | Native `<select>`, composite `address_2[address]`, hCaptcha (Page 1) |
+| **Fireside** | `nadler`, `escobar`, `beyer` (direct); `krishnamoorthi` (nested `*forms.house.gov`) | ZIP or ZIP+4 + `Submit` | Single page after gate | Native `<select>`, `ReplyChoice` (`Respond`/`Comment`) radio, reCAPTCHA |
+| **WordPress CF7** | `jayapal` | None (inline ZIP+4) | Single page | Native `<select>`, `Text of Message*` `<textarea>`, optional Turnstile/none |
+| **Indigov (React)** | `williams` | Welcome modal + Google Places `.pac-item` autocomplete | 2-step progressive-disclosure accordion (`:disabled` completed `next`) | Custom `<div role="button">` + `li[role="option"]`, single response checkbox, no CAPTCHA |
+
+### Generic Completion Strategy for Scaling to Other Offices
+1. **Nested Frame Discovery:** Prefer nested allowlisted subframes (`parentFrameId !== 0`) containing visible form controls via `LIST_FRAMES`.
+2. **Overlay Dismissal + 3-Way Stage 1 Gate:** Auto-close blocking welcome modals, then branch generically between button-submitted gates (Street/ZIP/ZIP+4), autocomplete gates (`.pac-item` + `ArrowDown`/`Enter` + revealed enabled `Next`), or direct forms.
+3. **Form-Scoped Field Cascade:** Scope all queries to `detectContactFormScope()` (excluding header search and footer newsletter forms), resolving visible-only `labelText` → semantic CSS, with uniform fallbacks (`select` → custom `[role="option"]` → `searchSelect` → `fill`; `yesno` → `select` → scoped radio → `checkbox`).
+4. **Unified Wizard + Accordion Loop + Boolean Field Counter:** Only click enabled (`:not([disabled])`) wizard `Next` buttons (never `Submit`/`Send`); reset expected counts on server-navigated pages or accumulate pre-filled + filled counts on accordions; verify completeness strictly via write-only boolean `exists(..., index: expectedCount)`, unhandled radio, and `:invalid` probes, opening `manualStep` only when extra/unfilled fields or >`MAX_WIZARD_PAGES` are detected.
 
 ## Consequences
 

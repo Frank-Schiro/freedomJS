@@ -815,11 +815,17 @@ async function runIframeAction(cmd) {
     const el = (cmd.selector || cmd.labelText || cmd.text) ? resolveOne(cmd) : (d.activeElement || d.body);
     if (!el) return { ok: false };
     const key = String(cmd.key || 'Enter');
+    const KEY_CODES = {
+      Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Space: 32, ' ': 32,
+      ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46
+    };
+    const keyCode = KEY_CODES[key] || (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+    const evInit = { key, code: key === ' ' ? 'Space' : key, keyCode, which: keyCode, bubbles: true, cancelable: true };
     el.focus?.();
-    el.dispatchEvent(new w.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
-    el.dispatchEvent(new w.KeyboardEvent('keypress', { key, bubbles: true, cancelable: true }));
-    el.dispatchEvent(new w.KeyboardEvent('keyup', { key, bubbles: true, cancelable: true }));
-    if (key === 'Enter' && el.form) {
+    const kdOk = el.dispatchEvent(new w.KeyboardEvent('keydown', evInit));
+    el.dispatchEvent(new w.KeyboardEvent('keypress', evInit));
+    el.dispatchEvent(new w.KeyboardEvent('keyup', evInit));
+    if (key === 'Enter' && kdOk && el.form && !cmd.noSubmit) {
       el.form.requestSubmit ? el.form.requestSubmit() : el.form.submit();
     }
     return { ok: true };

@@ -308,11 +308,11 @@
         <option value="lofgren" selected>Rep. Zoe Lofgren (CA-18 · San Jose · Drupal EVO)</option>
         <option value="pelosi">Rep. Nancy Pelosi (CA-11 · San Francisco · Drupal EVO)</option>
         <option value="nadler">Rep. Jerry Nadler (NY-12 · New York · Fireside)</option>
-        <option value="davis">Rep. Danny K. Davis (IL-07 · Chicago · Drupal EVO)</option>
+        <option value="krishnamoorthi">Rep. Raja Krishnamoorthi (IL-08 · Schaumburg · Fireside iframe)</option>
         <option value="jayapal">Rep. Pramila Jayapal (WA-07 · Seattle · WordPress)</option>
         <option value="degette">Rep. Diana DeGette (CO-01 · Denver · Drupal EVO)</option>
         <option value="williams">Rep. Nikema Williams (GA-05 · Atlanta · Indigov)</option>
-        <option value="evans">Rep. Dwight Evans (PA-03 · Philadelphia · Drupal EVO)</option>
+        <option value="boyle">Rep. Brendan Boyle (PA-02 · Philadelphia · Drupal EVO)</option>
         <option value="escobar">Rep. Veronica Escobar (TX-16 · El Paso · Fireside)</option>
         <option value="salazar">Rep. Maria Elvira Salazar (FL-27 · Miami · Drupal EVO)</option>
         <option value="beyer">Rep. Don Beyer (VA-08 · Alexandria · Fireside)</option>
@@ -463,10 +463,10 @@
         url: 'https://nadler.house.gov/contact/',
         address: { street: '476 5th Ave', address2: 'Suite 100', city: 'New York', state: 'NY', zip: '10018' }
       },
-      davis: {
-        name: 'Rep. Danny K. Davis (IL-07 · Chicago City Hall)',
-        url: 'https://davis.house.gov/address_authentication?form=/contact',
-        address: { street: '121 N LaSalle St', address2: 'Suite 100', city: 'Chicago', state: 'IL', zip: '60602' }
+      krishnamoorthi: {
+        name: 'Rep. Raja Krishnamoorthi (IL-08 · Schaumburg)',
+        url: 'https://krishnamoorthi.house.gov/contact',
+        address: { street: '1701 E Woodfield Rd', address2: 'Suite 704', city: 'Schaumburg', state: 'IL', zip: '60173' }
       },
       jayapal: {
         name: 'Rep. Pramila Jayapal (WA-07 · Seattle City Hall)',
@@ -475,7 +475,7 @@
       },
       degette: {
         name: 'Rep. Diana DeGette (CO-01 · Denver City & County Bldg)',
-        url: 'https://degette.house.gov/address_authentication?form=/contact/e-mail-diana',
+        url: 'https://degette.house.gov/address_authentication?form=/email-diana-form',
         address: { street: '1437 Bannock St', address2: 'Suite 100', city: 'Denver', state: 'CO', zip: '80202' }
       },
       williams: {
@@ -483,10 +483,10 @@
         url: 'https://nikemawilliams.house.gov/contact',
         address: { street: '55 Trinity Ave SW', address2: 'Suite 100', city: 'Atlanta', state: 'GA', zip: '30303' }
       },
-      evans: {
-        name: 'Rep. Dwight Evans (PA-03 · Philadelphia City Hall)',
-        url: 'https://evans.house.gov/address_authentication?form=/contact',
-        address: { street: '1400 John F Kennedy Blvd', address2: 'Suite 100', city: 'Philadelphia', state: 'PA', zip: '19107' }
+      boyle: {
+        name: 'Rep. Brendan Boyle (PA-02 · Philadelphia)',
+        url: 'https://boyle.house.gov/address_authentication?form=/contact/email',
+        address: { street: '5675 N Front St', address2: 'Suite 180', city: 'Philadelphia', state: 'PA', zip: '19120' }
       },
       escobar: {
         name: 'Rep. Veronica Escobar (TX-16 · El Paso City Hall)',
@@ -951,39 +951,50 @@
           { labelText: 'ZIP Code', visible: true },
           { labelText: 'Zip', visible: true },
           { labelText: 'Postal Code', visible: true },
-          { selector: 'input[name*="zip" i]', visible: true },
+          { selector: 'input[name*="zip5" i], input[id*="zip5" i]', visible: true },
+          { selector: 'input[name*="zip" i]:not([name*="zip4" i])', visible: true },
           { selector: 'input[name*="postal" i]', visible: true },
           { selector: 'input[autocomplete="postal-code"]', visible: true }
+        ]
+      },
+      {
+        key: 'zip4',
+        label: 'Gate · ZIP+4',
+        kind: 'text',
+        candidates: [
+          { selector: 'input[name*="zip4" i], input[id*="zip4" i]', visible: true },
+          { labelText: 'ZIP+4', visible: true }
         ]
       }
     ];
 
     const GATE_NEXT_BUTTON_CANDIDATES = [
-      { selector: 'input[type="submit"][value*="Go To Next Step" i]', visible: true },
-      { selector: 'input[type="submit"][value*="Next" i]', visible: true },
-      { selector: 'input[type="submit"][value*="Continue" i]', visible: true },
-      { selector: 'input[type="submit"][value*="Verify" i]', visible: true },
-      { selector: 'input[type="submit"][value*="Find" i]', visible: true },
-      { selector: 'input[type="submit"][value*="Lookup" i]', visible: true },
-      { selector: 'button, a[role="button"], [role="button"]', text: 'Go To Next Step', visible: true },
-      { selector: 'button, a[role="button"], [role="button"]', text: 'Continue', visible: true },
-      { selector: 'button, a[role="button"], [role="button"]', text: 'Verify', visible: true },
-      { selector: 'button, a[role="button"], [role="button"]', text: 'Find', visible: true },
-      { selector: 'button[type="submit"]:not([id*="search" i])', visible: true },
-      { selector: 'input[type="submit"]:not([value="Search" i]):not([id*="search" i])', visible: true }
+      { selector: 'input[type="submit"][value*="Go To Next Step" i]:not([disabled])', visible: true },
+      { selector: 'input[type="submit"][value*="Next" i]:not([disabled])', visible: true },
+      { selector: 'input[type="submit"][value*="Continue" i]:not([disabled])', visible: true },
+      { selector: 'input[type="submit"][value*="Verify" i]:not([disabled])', visible: true },
+      { selector: 'input[type="submit"][value*="Find" i]:not([disabled])', visible: true },
+      { selector: 'input[type="submit"][value*="Lookup" i]:not([disabled])', visible: true },
+      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Go To Next Step', visible: true },
+      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Next', visible: true },
+      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Continue', visible: true },
+      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Verify', visible: true },
+      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Find', visible: true },
+      { selector: 'button[type="submit"]:not([disabled]):not([id*="search" i])', visible: true },
+      { selector: 'input[type="submit"]:not([disabled]):not([value="Search" i]):not([id*="search" i])', visible: true }
     ];
 
     // Wizard Next Page button candidates (explicitly NEVER matches Submit / Send!)
     const WIZARD_NEXT_CANDIDATES = [
-      { selector: 'input[type="submit"][value*="Next Page" i], input[type="button"][value*="Next Page" i]', visible: true },
-      { selector: 'input[type="submit"][value*="Next Step" i], input[type="button"][value*="Next Step" i]', visible: true },
-      { selector: 'input[type="submit"][value*="Next" i], input[type="button"][value*="Next" i]', visible: true },
-      { selector: 'input[type="submit"][value*="Continue" i], input[type="button"][value*="Continue" i]', visible: true },
-      { selector: 'input[id*="wizard-next" i], button[id*="wizard-next" i], input[name*="wizard_next" i]', visible: true },
-      { selector: 'button, a[role="button"], [role="button"]', text: 'Next Page', visible: true },
-      { selector: 'button, a[role="button"], [role="button"]', text: 'Next Step', visible: true },
-      { selector: 'button, a[role="button"], [role="button"]', text: 'Next', visible: true },
-      { selector: 'button, a[role="button"], [role="button"]', text: 'Continue', visible: true }
+      { selector: 'input[type="submit"][value*="Next Page" i]:not([disabled]), input[type="button"][value*="Next Page" i]:not([disabled])', visible: true },
+      { selector: 'input[type="submit"][value*="Next Step" i]:not([disabled]), input[type="button"][value*="Next Step" i]:not([disabled])', visible: true },
+      { selector: 'input[type="submit"][value*="Next" i]:not([disabled]), input[type="button"][value*="Next" i]:not([disabled])', visible: true },
+      { selector: 'input[type="submit"][value*="Continue" i]:not([disabled]), input[type="button"][value*="Continue" i]:not([disabled])', visible: true },
+      { selector: 'input[id*="wizard-next" i]:not([disabled]), button[id*="wizard-next" i]:not([disabled]), input[name*="wizard_next" i]:not([disabled])', visible: true },
+      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Next Page', visible: true },
+      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Next Step', visible: true },
+      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Next', visible: true },
+      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Continue', visible: true }
     ];
 
     const MAX_WIZARD_PAGES = 6;
@@ -1322,6 +1333,7 @@
           labelValue: profile.wantResponse || 'No',
           candidates: [
             { labelText: 'Would you like a response', visible: true },
+            { labelText: 'would like a response', visible: true },
             { labelText: 'Request a response', visible: true },
             { labelText: 'Require a response', visible: true },
             { labelText: 'Response requested', visible: true },
@@ -1388,30 +1400,33 @@
         // 1. Try <select> by value/label
         const selRes = await frameAction(target, { action: 'select', ...spec, value, label: value }, 5000);
         if (selRes.ok) return { ok: true, method: 'select' };
-        // 2. Try matching radio button scoped to the matched labelText / fieldset / formScope first
+        // 2. Try matching radio button (only when visible radio buttons actually exist in scope)
         const baseScope = spec.within ? { within: spec.within } : {};
-        const radioCandidates = [];
-        if (spec.labelText) {
-          radioCandidates.push({
-            ...baseScope,
-            labelText: spec.labelText,
-            selector: wantYes
-              ? 'input[type="radio"][value*="yes" i], input[type="radio"][value="1"], input[type="radio"][value*="respond" i]'
-              : 'input[type="radio"][value*="no" i], input[type="radio"][value="0"], input[type="radio"][value*="comment" i]',
-            visible: true
-          });
-        }
-        radioCandidates.push(
-          wantYes
-            ? { ...baseScope, selector: 'input[type="radio"][value*="yes" i], input[type="radio"][value="1"], input[type="radio"][value*="respond" i]', visible: true }
-            : { ...baseScope, selector: 'input[type="radio"][value*="no" i], input[type="radio"][value="0"], input[type="radio"][value*="comment" i]', visible: true },
-          wantYes
-            ? { ...baseScope, labelText: 'Yes', visible: true }
-            : { ...baseScope, labelText: 'No', visible: true }
-        );
-        for (const rc of radioCandidates) {
-          const rChk = await frameAction(target, { action: 'check', ...rc, checked: true }, 4000);
-          if (rChk.ok) return { ok: true, method: 'radio' };
+        const hasRadios = await frameAction(target, { action: 'exists', ...baseScope, selector: RADIO_CONTROL_SELECTOR, visible: true }, 2500);
+        if (hasRadios.ok && hasRadios.exists) {
+          const radioCandidates = [];
+          if (spec.labelText) {
+            radioCandidates.push({
+              ...baseScope,
+              labelText: spec.labelText,
+              selector: wantYes
+                ? 'input[type="radio"][value*="yes" i], input[type="radio"][value="1"], input[type="radio"][value*="respond" i]'
+                : 'input[type="radio"][value*="no" i], input[type="radio"][value="0"], input[type="radio"][value*="comment" i]',
+              visible: true
+            });
+          }
+          radioCandidates.push(
+            wantYes
+              ? { ...baseScope, selector: 'input[type="radio"][value*="yes" i], input[type="radio"][value="1"], input[type="radio"][value*="respond" i]', visible: true }
+              : { ...baseScope, selector: 'input[type="radio"][value*="no" i], input[type="radio"][value="0"], input[type="radio"][value*="comment" i]', visible: true },
+            wantYes
+              ? { ...baseScope, labelText: 'Yes', visible: true }
+              : { ...baseScope, labelText: 'No', visible: true }
+          );
+          for (const rc of radioCandidates) {
+            const rChk = await frameAction(target, { action: 'check', ...rc, checked: true }, 4000);
+            if (rChk.ok) return { ok: true, method: 'radio' };
+          }
         }
         // 3. Fallback: single checkbox (checked = Yes, unchecked = No)
         const cChk = await frameAction(target, { action: 'check', ...spec, checked: wantYes }, 4000);
@@ -1746,6 +1761,8 @@
 
         const isAddressGate = Boolean((gateStreet || gateZip) && gateBtn && !contactPresence.hasFirst && !contactPresence.hasEmail);
         const isAutocompleteGate = Boolean(!isAddressGate && gateStreet && !contactPresence.hasFirst && !contactPresence.hasEmail);
+        let cumulativeNonRadio = 0;
+        let cumulativeRadioGroups = 0;
 
         if (isAutocompleteGate) {
           const gateLog = addStepLog('Autocomplete Address Gate', 'Filling Google Places district lookup', 'running', 'Stage 1 active…');
@@ -1753,19 +1770,26 @@
           const fLi = addStepLog('Gate · Address Lookup', fullAddr, 'running', 'Typing full address…');
           await frameAction(target, { action: 'scroll', ...gateStreet, block: 'center' }, 4000);
           await frameAction(target, { action: 'fill', ...gateStreet, value: fullAddr, delay }, 20000);
-          await sleep(800);
-          const pacExists = await frameAction(target, { action: 'exists', selector: '.pac-item', visible: true }, 3000);
-          if (pacExists.ok && pacExists.exists) {
-            await frameAction(target, { action: 'click', selector: '.pac-item', text: profile.city || profile.street, visible: true, synthetic: true }, 4000)
-              .then(async r => {
-                if (!r.ok) await frameAction(target, { action: 'click', selector: '.pac-item', visible: true, synthetic: true }, 4000);
-              });
-            await sleep(300);
+          const pacWait = await frameAction(target, { action: 'waitFor', selector: '.pac-item', visible: true, timeoutMs: 4000 }, 5000);
+          if (pacWait.ok && pacWait.found) {
             await frameAction(target, { action: 'pressKey', ...gateStreet, key: 'ArrowDown' }, 2000);
-            await sleep(200);
-            await frameAction(target, { action: 'pressKey', ...gateStreet, key: 'Enter' }, 2000);
+            await sleep(250);
+            await frameAction(target, { action: 'pressKey', ...gateStreet, key: 'Enter', noSubmit: true }, 2000);
+            updateStepLog(fLi, 'done', 'Selected autocomplete suggestion ✓');
+          } else {
+            updateStepLog(fLi, 'warn', 'No autocomplete suggestions appeared');
           }
-          updateStepLog(fLi, 'done', 'Selected autocomplete suggestion ✓');
+
+          await sleep(700);
+          // Some platforms (e.g. Indigov) expand pre-filled address fields + a Next button after autocomplete selection
+          const postScope = await detectContactFormScope(target);
+          const postNextBtn = await findFirstCandidate(target, GATE_NEXT_BUTTON_CANDIDATES, postScope);
+          if (postNextBtn) {
+            const nextLi = addStepLog('Gate · Advance', 'Click revealed Next button', 'running', 'Validating district…');
+            await frameAction(target, { action: 'scroll', ...postNextBtn, block: 'center' }, 4000);
+            await frameAction(target, { action: 'click', ...postNextBtn }, 8000);
+            updateStepLog(nextLi, 'done', 'Clicked Next ✓');
+          }
 
           let advanced = false;
           const gateDeadline = Date.now() + 14000;
@@ -1779,6 +1803,15 @@
             }
           }
           if (advanced) {
+            // If validated address fields stay visible (progressive-disclosure accordion), mark them pre-filled
+            const nextScope = await detectContactFormScope(target);
+            for (const preKey of ['street', 'city', 'state', 'zip']) {
+              const gf = ADDRESS_GATE_FIELDS.find(x => x.key === preKey);
+              if (gf && await findFirstCandidate(target, gf.candidates, nextScope)) {
+                filledKeys.add(preKey);
+                cumulativeNonRadio++;
+              }
+            }
             updateStepLog(gateLog, 'done', 'District validated — contact form revealed ✓');
             await humanPause(900, 250);
           } else {
@@ -1891,7 +1924,11 @@
             'running',
             'Counting visible controls…'
           );
-          const extraCheck = await checkExtraOrUnfilledFields(target, formScope, pass);
+          const extraCheck = await checkExtraOrUnfilledFields(target, formScope, {
+            nonRadioFilled: cumulativeNonRadio + pass.nonRadioFilled,
+            radioGroupsFilled: cumulativeRadioGroups + pass.radioGroupsFilled,
+            failedCount: pass.failedCount
+          });
           if (extraCheck.hasExtra) {
             updateStepLog(extraLi, 'warn', extraCheck.reason);
           } else {
@@ -1980,6 +2017,7 @@
           await sleep(1500);
 
           let wizAdvanced = false;
+          let accordionMode = false;
           let bouncedToGate = false;
           const nextDeadline = Date.now() + 14000;
           while (Date.now() < nextDeadline && !abortRun) {
@@ -2003,15 +2041,27 @@
               const anchorStill = await frameAction(target, { action: 'exists', ...pass.anchorSpec }, 2500);
               if (anchorStill.ok && !anchorStill.exists) {
                 wizAdvanced = true;
+                accordionMode = false;
                 break;
               }
             }
 
-            // Generic transition check 2: did the clicked Next button disappear (e.g. final page reached)?
+            // Generic transition check 2: did the clicked Next button disappear/disable (e.g. accordion or final page)?
             const nextStill = await frameAction(target, { action: 'exists', ...wizNext }, 2500);
             if (nextStill.ok && !nextStill.exists) {
               wizAdvanced = true;
+              accordionMode = true;
               break;
+            }
+          }
+
+          if (wizAdvanced) {
+            if (accordionMode) {
+              cumulativeNonRadio += pass.nonRadioFilled;
+              cumulativeRadioGroups += pass.radioGroupsFilled;
+            } else {
+              cumulativeNonRadio = 0;
+              cumulativeRadioGroups = 0;
             }
           }
 
