@@ -1,4 +1,4 @@
-// Interactive landing page logic for freedomJS
+// Interactive landing page logic for freedomJS (v1.2.0)
 
 (() => {
   const ONE_HOUR_MS = 3600000;
@@ -22,26 +22,26 @@
   let currentTabOrigin = 'https://app.example.com';
   let modalOpen = true;
   let forceShowAddForm = false;
+  let pendingConnectMode = false;
 
   const mockSites = {
     'https://app.example.com': {
       origin: 'https://app.example.com',
       token: 'fjs_live_983c2a1b',
+      allowlist: ['*.gov', '*.house.gov'],
       disabled: false,
       expiresAt: Date.now() + 23.4 * ONE_HOUR_MS
     },
     'http://localhost:8123': {
       origin: 'http://localhost:8123',
       token: 'fjs_local_41e09d7c',
+      allowlist: ['google.com'],
       disabled: false,
       expiresAt: Date.now() + 5.2 * ONE_HOUR_MS
     }
   };
 
   // DOM references
-  const modeRegisteredBtn = document.getElementById('modeRegisteredBtn');
-  const modeUnregisteredBtn = document.getElementById('modeUnregisteredBtn');
-  const toggleModalExternalBtn = document.getElementById('toggleModalExternalBtn');
   const mockUrlText = document.getElementById('mockUrlText');
   const toolbarIconBtn = document.getElementById('toolbarIconBtn');
   const toolbarHint = document.getElementById('toolbarHint');
@@ -49,34 +49,62 @@
   const extPopupModal = document.getElementById('extPopupModal');
 
   const mockConnBadge = document.getElementById('mockConnBadge');
+  const mockTargetTag = document.getElementById('mockTargetTag');
   const mockIframeInput = document.getElementById('mockIframeInput');
   const mockActionLog = document.getElementById('mockActionLog');
-  const simPingBtn = document.getElementById('simPingBtn');
-  const simTypeBtn = document.getElementById('simTypeBtn');
+  const simConnectBtn = document.getElementById('simConnectBtn');
+  const simFillBtn = document.getElementById('simFillBtn');
 
   const popupToggleAddBtn = document.getElementById('popupToggleAddBtn');
+  const popupDetectBanner = document.getElementById('popupDetectBanner');
   const popupCurrentCard = document.getElementById('popupCurrentCard');
   const popupCurrentOrigin = document.getElementById('popupCurrentOrigin');
   const popupCurrentBadge = document.getElementById('popupCurrentBadge');
   const popupCurrentTtl = document.getElementById('popupCurrentTtl');
+  const popupCurAllowlistInput = document.getElementById('popupCurAllowlistInput');
+  const popupCurSaveAllowlist = document.getElementById('popupCurSaveAllowlist');
   const popupCurAdd1h = document.getElementById('popupCurAdd1h');
   const popupCurAdd24h = document.getElementById('popupCurAdd24h');
   const popupCurToggle = document.getElementById('popupCurToggle');
   const popupCurDelete = document.getElementById('popupCurDelete');
 
   const popupAddCard = document.getElementById('popupAddCard');
+  const popupAddTitle = document.getElementById('popupAddTitle');
   const popupOriginInput = document.getElementById('popupOriginInput');
   const popupTokenInput = document.getElementById('popupTokenInput');
+  const popupAllowlistInput = document.getElementById('popupAllowlistInput');
   const popupAddBtn = document.getElementById('popupAddBtn');
+  const popupDeclineBtn = document.getElementById('popupDeclineBtn');
   const popupFeedback = document.getElementById('popupFeedback');
   const popupSiteCount = document.getElementById('popupSiteCount');
   const popupEmptyState = document.getElementById('popupEmptyState');
   const popupSitesTable = document.getElementById('popupSitesTable');
   const popupSitesBody = document.getElementById('popupSitesBody');
 
+  function parseAllowlist(str) {
+    return String(str || '')
+      .split(/[,\n]+/)
+      .map(s => s.trim().toLowerCase())
+      .filter(Boolean);
+  }
+
+  function formatAllowlist(list) {
+    return list && list.length ? list.join(', ') : 'All domains';
+  }
+
   function setFeedback(text, isError = false) {
     popupFeedback.textContent = text;
     popupFeedback.className = `ext-feedback ${text ? (isError ? 'err' : 'ok') : ''}`;
+  }
+
+  function setBanner(text) {
+    if (text) {
+      popupDetectBanner.textContent = text;
+      popupDetectBanner.classList.remove('hidden');
+    } else {
+      popupDetectBanner.textContent = '';
+      popupDetectBanner.classList.add('hidden');
+    }
   }
 
   function getStatus(site) {
@@ -119,33 +147,47 @@
       const hrs = Math.max(0, (currentEntry.expiresAt - Date.now()) / ONE_HOUR_MS).toFixed(1);
       mockConnBadge.textContent = `Connected (${hrs}h left)`;
       mockConnBadge.className = 'badge active';
+      mockTargetTag.textContent = `Allowed targets: ${formatAllowlist(currentEntry.allowlist)}`;
     } else if (currentEntry && currentEntry.disabled) {
       mockConnBadge.textContent = 'Disabled';
       mockConnBadge.className = 'badge disabled';
+      mockTargetTag.textContent = 'Framing paused (disabled)';
     } else {
       mockConnBadge.textContent = 'Not Connected';
       mockConnBadge.className = 'badge expired';
+      mockTargetTag.textContent = 'Awaiting user approval';
     }
 
-    if (currentEntry) {
+    if (pendingConnectMode) {
+      popupCurrentCard.classList.add('hidden');
+      popupToggleAddBtn.classList.add('hidden');
+      popupAddCard.classList.remove('hidden');
+      popupDeclineBtn.classList.remove('hidden');
+      popupAddTitle.textContent = 'Approve Website Connection (24h)';
+    } else if (currentEntry) {
       const st = getStatus(currentEntry);
       popupCurrentCard.classList.remove('hidden');
       popupToggleAddBtn.classList.remove('hidden');
+      popupDeclineBtn.classList.add('hidden');
       popupToggleAddBtn.textContent = forceShowAddForm ? 'Hide add form' : '+ Add another site';
 
       popupCurrentOrigin.textContent = currentEntry.origin;
       popupCurrentBadge.textContent = st.label;
       popupCurrentBadge.className = `badge ${st.cls}`;
       popupCurrentTtl.textContent = `Time left: ${formatRemaining(currentEntry)}`;
+      popupCurAllowlistInput.value = (currentEntry.allowlist || []).join(', ');
 
       popupCurToggle.textContent = currentEntry.disabled ? 'Enable' : 'Disable';
       popupCurToggle.className = `ext-btn ${currentEntry.disabled ? 'ext-enable' : 'ext-warn'}`;
 
+      popupAddTitle.textContent = 'Register Website (24h default)';
       popupAddCard.classList.toggle('hidden', !forceShowAddForm);
     } else {
       popupCurrentCard.classList.add('hidden');
       popupToggleAddBtn.classList.add('hidden');
+      popupDeclineBtn.classList.add('hidden');
       popupAddCard.classList.remove('hidden');
+      popupAddTitle.textContent = 'Register Website (24h default)';
       popupOriginInput.value = currentTabOrigin;
     }
 
@@ -172,10 +214,16 @@
       originSpan.className = 'ext-site-origin';
       originSpan.textContent = site.origin;
       originSpan.title = site.origin;
+
+      const targetsSpan = document.createElement('span');
+      targetsSpan.className = 'ext-site-targets';
+      targetsSpan.textContent = `Targets: ${formatAllowlist(site.allowlist)}`;
+      targetsSpan.title = targetsSpan.textContent;
+
       const badge = document.createElement('span');
       badge.className = `badge ${st.cls}`;
       badge.textContent = st.label;
-      siteCell.append(originSpan, badge);
+      siteCell.append(originSpan, targetsSpan, badge);
       tdSite.appendChild(siteCell);
 
       const tdTtl = document.createElement('td');
@@ -241,46 +289,50 @@
     renderPopup();
   }
 
-  // Toolbar icon & demo controls
+  // Toolbar icon control
   toolbarIconBtn.addEventListener('click', () => setModalOpen(!modalOpen));
-  toggleModalExternalBtn.addEventListener('click', () => setModalOpen(!modalOpen));
 
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape' && modalOpen) setModalOpen(false);
   });
 
-  modeRegisteredBtn.addEventListener('click', () => {
-    currentTabOrigin = 'https://app.example.com';
-    if (!mockSites[currentTabOrigin]) {
-      mockSites[currentTabOrigin] = {
-        origin: currentTabOrigin,
-        token: 'fjs_live_983c2a1b',
-        disabled: false,
-        expiresAt: Date.now() + 23.4 * ONE_HOUR_MS
-      };
-    }
-    forceShowAddForm = false;
-    modeRegisteredBtn.classList.add('active');
-    modeUnregisteredBtn.classList.remove('active');
+  // In-page Connect button (OAuth-style approval modal from ADR-04)
+  simConnectBtn.addEventListener('click', () => {
+    pendingConnectMode = true;
+    popupOriginInput.value = currentTabOrigin;
+    popupTokenInput.value = 'fjs_connect_7d3e1b90';
+    popupAllowlistInput.value = '*.gov, *.house.gov';
+    setBanner(`${currentTabOrigin} is requesting freedomJS access to: *.gov, *.house.gov`);
     setFeedback('');
     setModalOpen(true);
     renderPopup();
   });
 
-  modeUnregisteredBtn.addEventListener('click', () => {
-    currentTabOrigin = 'http://dashboard.local:8123';
-    delete mockSites[currentTabOrigin];
-    forceShowAddForm = false;
-    modeUnregisteredBtn.classList.add('active');
-    modeRegisteredBtn.classList.remove('active');
-    setFeedback('');
-    setModalOpen(true);
+  popupDeclineBtn.addEventListener('click', () => {
+    pendingConnectMode = false;
+    setBanner('');
+    setFeedback('Connection request declined.');
+    mockActionLog.innerHTML =
+      `&gt; { channel: 'FREEDOMJS_CONNECT', allowlist: ['*.gov', '*.house.gov'] }<br>` +
+      `&lt; { channel: 'FREEDOMJS_CONNECT_COMPLETE', approved: false }`;
     renderPopup();
   });
 
   popupToggleAddBtn.addEventListener('click', () => {
     forceShowAddForm = !forceShowAddForm;
-    if (forceShowAddForm) popupOriginInput.value = '';
+    if (forceShowAddForm) {
+      popupOriginInput.value = '';
+      popupTokenInput.value = '';
+      popupAllowlistInput.value = '';
+    }
+    renderPopup();
+  });
+
+  popupCurSaveAllowlist.addEventListener('click', () => {
+    const site = mockSites[currentTabOrigin];
+    if (!site) return;
+    site.allowlist = parseAllowlist(popupCurAllowlistInput.value);
+    setFeedback(`Saved targets for ${currentTabOrigin}: ${formatAllowlist(site.allowlist)}`);
     renderPopup();
   });
 
@@ -292,6 +344,7 @@
   popupAddBtn.addEventListener('click', () => {
     const rawOrigin = popupOriginInput.value.trim();
     const token = popupTokenInput.value.trim();
+    const allowlist = parseAllowlist(popupAllowlistInput.value);
     if (!rawOrigin || !token) {
       setFeedback('Enter both Website Domain and Website Token.', true);
       return;
@@ -303,42 +356,38 @@
       setFeedback('Enter a valid URL (e.g. https://example.com).', true);
       return;
     }
+    const wasConnect = pendingConnectMode;
     mockSites[normalized] = {
       origin: normalized,
       token,
+      allowlist,
       disabled: false,
       expiresAt: Date.now() + DEFAULT_TTL_MS
     };
     forceShowAddForm = false;
-    setFeedback(`Registered ${normalized} for 24h`);
+    pendingConnectMode = false;
+    setBanner('');
+    setFeedback(`Approved ${normalized} for 24h (${formatAllowlist(allowlist)})`);
+    if (wasConnect) {
+      mockActionLog.innerHTML =
+        `&gt; { channel: 'FREEDOMJS_CONNECT', allowlist: ${JSON.stringify(allowlist)} }<br>` +
+        `&lt; { channel: 'FREEDOMJS_CONNECT_COMPLETE', approved: true }`;
+    }
     renderPopup();
   });
 
-  // Mini simulated iframe automation buttons
-  simPingBtn.addEventListener('click', () => {
-    const entry = mockSites[currentTabOrigin];
-    if (entry && !entry.disabled && entry.expiresAt > Date.now()) {
-      mockActionLog.innerHTML =
-        `&gt; { channel: 'FREEDOMJS_REQ', command: 'PING', token: '***' }<br>` +
-        `&lt; { ok: true, connected: true, origin: "${entry.origin}" }`;
-    } else {
-      mockActionLog.innerHTML =
-        `&gt; { channel: 'FREEDOMJS_REQ', command: 'PING', token: '***' }<br>` +
-        `&lt; { ok: false, error: "Origin not active in freedomJS" }`;
-    }
-  });
-
+  // Mini simulated write-only iframe automation button
   let typeTimer = null;
-  simTypeBtn.addEventListener('click', () => {
+  simFillBtn.addEventListener('click', () => {
     const entry = mockSites[currentTabOrigin];
     if (!entry || entry.disabled || entry.expiresAt <= Date.now()) {
       mockActionLog.innerHTML =
-        `&gt; { channel: 'FREEDOMJS_REQ', command: 'IFRAME_ACTION', action: 'type' }<br>` +
-        `&lt; { ok: false, error: "Blocked — register or enable this origin first." }`;
+        `&gt; { command: 'IFRAME_ACTION', action: 'fill', selector: 'input[name="q"]' }<br>` +
+        `&lt; { ok: false, error: "Blocked — approve or enable this origin first." }`;
       return;
     }
     if (typeTimer) clearInterval(typeTimer);
-    const phrase = 'Automating cross-origin iframes with vanilla JS!';
+    const phrase = 'Hello world from freedomJS!';
     let i = 0;
     mockIframeInput.textContent = '';
     typeTimer = setInterval(() => {
@@ -347,58 +396,144 @@
         clearInterval(typeTimer);
         typeTimer = null;
         mockActionLog.innerHTML =
-          `&gt; { channel: 'FREEDOMJS_REQ', command: 'IFRAME_ACTION', action: 'type', selector: 'textarea[name="q"]' }<br>` +
-          `&lt; { ok: true, value: "${phrase}" }`;
+          `&gt; { command: 'IFRAME_ACTION', action: 'fill', selector: 'input[name="q"]', value: '...' }<br>` +
+          `&lt; { ok: true }  // write-only: never returns page text<br>` +
+          `&gt; { command: 'IFRAME_ACTION', action: 'verify', selector: 'input[name="q"]', expected: '...' }<br>` +
+          `&lt; { ok: true, matched: true }`;
       }
-    }, 28);
+    }, 26);
   });
 
-  // Vanilla JS Code Tabs
-  const snippets = {
-    type: `// 1. Type into any cross-origin iframe input and submit with Enter
-const res = await freedomRequest({
-  command: 'IFRAME_ACTION',
-  iframeUrl: 'google.com',
-  action: 'type',
-  selector: 'textarea[name="q"], input[name="q"]',
-  text: 'freedomJS vanilla JS automation',
-  delay: 25
+  // ADR-04 Auto-Setup Code Tabs
+  const setupSnippets = {
+    button: `<!-- Method C: Zero-JS declarative Connect button -->
+<button
+  data-freedomjs-connect
+  data-freedomjs-token="my-secret-token"
+  data-freedomjs-allowlist="*.gov, *.house.gov">
+  Connect freedomJS
+</button>
+
+<!-- Clicking opens the extension's Approve / Decline modal (requires real user click) -->`,
+    meta: `<!-- Method B: Zero-JS HTML <meta> tags (discovered on toolbar icon click) -->
+<meta name="freedomjs-token" content="my-secret-token">
+<meta name="freedomjs-allowlist" content="*.gov, *.house.gov">
+
+<!-- Or as a single JSON tag: -->
+<meta name="freedomjs-config" content='{"token":"my-secret-token","allowlist":["*.gov"]}'>`,
+    hook: `// Method A: Dynamic JS config hook (discovered on toolbar icon click)
+window.freedomJSConfig = () => ({
+  token: sessionSecretToken,
+  allowlist: ['*.gov', '*.house.gov'] // omit or [] for all domains
+});`,
+    postmessage: `// Method D: Programmatic detection & OAuth-style Connect flow
+window.postMessage({ channel: 'FREEDOMJS_DETECT' }, location.origin);
+// -> Extension replies: { channel: 'FREEDOMJS_INSTALLED', version: '1.2.0' }
+
+connectBtn.addEventListener('click', () => {
+  window.postMessage({
+    channel: 'FREEDOMJS_CONNECT',
+    token: sessionSecretToken,
+    allowlist: ['*.gov', '*.house.gov']
+  }, location.origin);
 });
 
-if (res.ok) {
-  await freedomRequest({
-    command: 'IFRAME_ACTION',
-    iframeUrl: 'google.com',
-    action: 'pressKey',
-    key: 'Enter'
+window.addEventListener('message', e => {
+  if (e.source === window && e.data?.channel === 'FREEDOMJS_CONNECT_COMPLETE') {
+    console.log('User approved:', e.data.approved); // true | false
+  }
+});`
+  };
+
+  const setupCodeContent = document.getElementById('setupCodeContent');
+  const setupTabs = document.querySelectorAll('.setup-tab');
+  const copySetupBtn = document.getElementById('copySetupBtn');
+  let activeSetupTab = 'button';
+
+  function renderSetupCode(key) {
+    activeSetupTab = key;
+    setupCodeContent.textContent = setupSnippets[key];
+    setupTabs.forEach(btn => {
+      const selected = btn.dataset.setup === key;
+      btn.classList.toggle('active', selected);
+      btn.setAttribute('aria-selected', String(selected));
+    });
+  }
+
+  setupTabs.forEach(btn => {
+    btn.addEventListener('click', () => renderSetupCode(btn.dataset.setup));
   });
-}`,
-    click: `// 2. Click buttons and read live text from inside the iframe
+
+  copySetupBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(setupSnippets[activeSetupTab]);
+      copySetupBtn.textContent = 'Copied!';
+      setTimeout(() => { copySetupBtn.textContent = 'Copy'; }, 1400);
+    } catch (_) {
+      copySetupBtn.textContent = 'Failed';
+      setTimeout(() => { copySetupBtn.textContent = 'Copy'; }, 1400);
+    }
+  });
+
+  // ADR-03 Vanilla JS Automation Code Tabs (Write-Only / Booleans Only)
+  const apiSnippets = {
+    fill: `// 1. Fill React/Vue/native inputs and submit — returns { ok: boolean } only
+const filled = await freedomRequest({
+  command: 'IFRAME_ACTION',
+  iframeUrl: 'house.gov',
+  action: 'fill',
+  labelText: 'Full Name',
+  value: 'Jane Doe'
+});
+// -> { ok: true }
+
 await freedomRequest({
   command: 'IFRAME_ACTION',
-  iframeUrl: 'example.com',
-  action: 'click',
-  selector: 'button.load-report'
+  iframeUrl: 'house.gov',
+  action: 'submit',
+  selector: 'form#contact'
 });
-
-const data = await freedomRequest({
+// -> { ok: true }`,
+    widgets: `// 2. Drive searchable ARIA/Select2 dropdowns and PDF uploads
+await freedomRequest({
   command: 'IFRAME_ACTION',
-  iframeUrl: 'example.com',
-  action: 'read',
-  selector: '#report-summary'
+  iframeUrl: 'house.gov',
+  action: 'searchSelect',
+  labelText: 'Topic',
+  value: 'Infrastructure'
 });
+// -> { ok: true }
 
-console.log(data.title, data.text);`,
-    query: `// 3. Query up to 20 matching elements inside the iframe DOM
-const list = await freedomRequest({
+await freedomRequest({
   command: 'IFRAME_ACTION',
-  iframeUrl: 'example.com',
-  action: 'query',
-  selector: 'table tbody tr'
+  iframeUrl: 'house.gov',
+  action: 'upload',
+  selector: 'input[type="file"]',
+  base64: pdfBase64String,
+  filename: 'letter.pdf',
+  mimeType: 'application/pdf'
 });
+// -> { ok: true }`,
+    verify: `// 3. Wait for dynamic steps & verify values without reading page content
+const ready = await freedomRequest({
+  command: 'IFRAME_ACTION',
+  iframeUrl: 'house.gov',
+  action: 'waitFor',
+  selector: '#confirmation-banner',
+  visible: true,
+  timeoutMs: 8000
+});
+// -> { ok: true, found: true }
 
-console.log(\`Found \${list.count} rows:\`, list.items);`,
-    ping: `// 4. Tiny zero-dependency vanilla JS helper (no SDK required)
+const check = await freedomRequest({
+  command: 'IFRAME_ACTION',
+  iframeUrl: 'house.gov',
+  action: 'verify',
+  selector: 'input[name="phone"]',
+  expected: '5551234567'
+});
+// -> { ok: true, matched: true } (never returns the raw value)`,
+    frames: `// 4. Discover allowlisted nested iframes + tiny zero-dependency helper
 const pending = new Map();
 let seq = 0;
 
@@ -419,32 +554,32 @@ function freedomRequest(body) {
   });
 }
 
-// Verify pairing & remaining TTL
-const status = await freedomRequest({ command: 'PING' });`
+// Returns only allowlisted frame IDs, names, and hosts (no full URLs or paths)
+const { frames } = await freedomRequest({ command: 'LIST_FRAMES' });`
   };
 
   const codeContent = document.getElementById('codeContent');
-  const codeTabs = document.querySelectorAll('.code-tab');
+  const apiTabs = document.querySelectorAll('.api-tab');
   const copyCodeBtn = document.getElementById('copyCodeBtn');
-  let activeTab = 'type';
+  let activeApiTab = 'fill';
 
-  function renderCode(tabKey) {
-    activeTab = tabKey;
-    codeContent.textContent = snippets[tabKey];
-    codeTabs.forEach(btn => {
+  function renderApiCode(tabKey) {
+    activeApiTab = tabKey;
+    codeContent.textContent = apiSnippets[tabKey];
+    apiTabs.forEach(btn => {
       const selected = btn.dataset.tab === tabKey;
       btn.classList.toggle('active', selected);
       btn.setAttribute('aria-selected', String(selected));
     });
   }
 
-  codeTabs.forEach(btn => {
-    btn.addEventListener('click', () => renderCode(btn.dataset.tab));
+  apiTabs.forEach(btn => {
+    btn.addEventListener('click', () => renderApiCode(btn.dataset.tab));
   });
 
   copyCodeBtn.addEventListener('click', async () => {
     try {
-      await navigator.clipboard.writeText(snippets[activeTab]);
+      await navigator.clipboard.writeText(apiSnippets[activeApiTab]);
       copyCodeBtn.textContent = 'Copied!';
       setTimeout(() => { copyCodeBtn.textContent = 'Copy'; }, 1400);
     } catch (_) {
@@ -455,5 +590,6 @@ const status = await freedomRequest({ command: 'PING' });`
 
   // Initialize
   renderPopup();
-  renderCode('type');
+  renderSetupCode('button');
+  renderApiCode('fill');
 })();

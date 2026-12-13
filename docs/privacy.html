@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — freedomJS</title>
+  <meta name="description" content="Privacy Policy for the freedomJS Manifest V3 browser extension for Chrome and Firefox.">
+  <link rel="icon" type="image/png" href="assets/icon48.png">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .policy-wrap {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 56px 0 80px;
+    }
+    .policy-wrap h1 {
+      margin: 0 0 8px;
+      font-size: clamp(28px, 4vw, 40px);
+      color: var(--text-strong);
+      letter-spacing: -0.02em;
+    }
+    .policy-meta {
+      color: var(--text-muted);
+      font-size: 13px;
+      margin-bottom: 32px;
+    }
+    .policy-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px 28px;
+      margin-bottom: 18px;
+    }
+    .policy-card h2 {
+      margin: 0 0 10px;
+      font-size: 18px;
+      color: var(--text-strong);
+    }
+    .policy-card p,
+    .policy-card li {
+      color: var(--text-muted);
+      font-size: 14.5px;
+    }
+    .policy-card ul {
+      margin: 8px 0 0;
+      padding-left: 20px;
+    }
+    .policy-card li {
+      margin-bottom: 6px;
+    }
+  </style>
+</head>
+<body>
+  <nav class="navbar" aria-label="Primary Navigation">
+    <div class="container nav-inner">
+      <a href="index.html" class="nav-brand">
+        <img src="assets/icon48.png" alt="freedomJS logo" width="28" height="28">
+        <span>freedomJS</span>
+      </a>
+      <div class="nav-actions">
+        <a href="index.html" class="btn btn-sm btn-ghost">&larr; Back to Home</a>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div class="policy-wrap">
+      <div class="eyebrow">Privacy Policy</div>
+      <h1>freedomJS Privacy Policy</h1>
+      <p class="policy-meta">Effective Date: December 13, 2026 &middot; Applies to freedomJS v1.2.0+ (Chrome &amp; Firefox)</p>
+
+      <section class="policy-card">
+        <h2>1. Summary — Zero Data Collection</h2>
+        <p>
+          <strong>freedomJS does not collect, transmit, sell, or share any personal data, browsing history, page content, or telemetry.</strong>
+          The extension makes zero external network requests and operates 100% locally inside your browser.
+        </p>
+      </section>
+
+      <section class="policy-card">
+        <h2>2. Data Stored Locally on Your Device</h2>
+        <p>When you explicitly approve a website in the freedomJS popup, the extension stores the following configuration exclusively in your browser&rsquo;s local storage (<code>storage.local</code>):</p>
+        <ul>
+          <li><strong>Website Origin</strong> (e.g., <code>https://app.example.com</code>)</li>
+          <li><strong>Secret Pairing Token</strong> provided for that origin</li>
+          <li><strong>Allowed Target Domains</strong> (optional wildcard allowlist such as <code>*.gov</code>)</li>
+          <li><strong>Status &amp; Expiration Timestamps</strong> (disabled flag, creation time, and 24-hour default TTL)</li>
+        </ul>
+        <p>This data never leaves your browser and is permanently removed whenever you click <strong>Delete</strong> or uninstall the extension.</p>
+      </section>
+
+      <section class="policy-card">
+        <h2>3. Write-Only Return Contract (No Page Scraping)</h2>
+        <p>
+          freedomJS enforces a strict write-only boundary for cross-origin iframe automation. All 13 bundled DOM commands return <strong>booleans only</strong> (such as <code>{ ok: true }</code> or <code>{ ok: true, matched: true }</code>) and never return page text, HTML, cookies, or input values to the calling website.
+        </p>
+      </section>
+
+      <section class="policy-card">
+        <h2>4. Why Permissions Are Requested</h2>
+        <ul>
+          <li><code>storage</code>: Store your approved origins, tokens, allowlists, and expiration times locally.</li>
+          <li><code>declarativeNetRequest</code>: Strip <code>X-Frame-Options</code> and <code>CSP</code> subframe headers strictly for active, user-approved origins and their allowed target domains.</li>
+          <li><code>scripting</code> &amp; <code>webNavigation</code>: Inject the message bridge on approved origins and execute the 13 static bundled DOM actions inside allowlisted subframes.</li>
+          <li><code>alarms</code>: Automatically expire sites after their TTL and clean up network rules and scripts.</li>
+          <li><code>tabs</code>: Detect the active tab&rsquo;s origin in the toolbar popup and deliver connection approval results.</li>
+          <li><code>&lt;all_urls&gt;</code>: Allow users to authorize any self-hosted or third-party website and configure arbitrary target domain allowlists. The lightweight <code>connect.js</code> listener performs no DOM reading and only responds to explicit user clicks to open the approval modal.</li>
+        </ul>
+      </section>
+
+      <section class="policy-card">
+        <h2>5. Contact</h2>
+        <p>
+          Questions or security reports can be filed via the project repository at
+          <a href="https://github.com/Frank-Schiro/freedomJS" style="color: var(--cyan-light);">github.com/Frank-Schiro/freedomJS</a>.
+        </p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/icon48.png" alt="freedomJS" width="24" height="24">
+        <div>
+          <strong>freedomJS</strong>
+          <p>Write-only, allowlist-scoped iframe automation with vanilla JS.</p>
+        </div>
+      </div>
+      <div class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="privacy.html">Privacy Policy</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

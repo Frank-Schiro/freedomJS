@@ -52,7 +52,10 @@ def main():
             "browser_specific_settings": {
                 "gecko": {
                     "id": "freedomjs@freedomjs.ext",
-                    "strict_min_version": "113.0"
+                    "strict_min_version": "113.0",
+                    "data_collection_permissions": {
+                        "required": ["none"]
+                    }
                 }
             }
         },

@@ -42,9 +42,11 @@ You do **not** need to read `manifest.base.json`, `build.py`, `examples/google-t
   `exists`, `waitFor`, `fill` (alias `type`), `select`, `searchSelect`, `click`, `check`, `pressKey`, `submit`, `setSlider`, `upload`, `verify`, `scroll`.
   - Shared target params: `selector`, `index`, `within`, `text`, `labelText`, `visible`; frame targeting: `frameId`, `iframeUrl`, or `frameIndex`.
   - **Strict rule (ADR-02):** Never return page text, input values, or HTML (`read` and `query` are disallowed). Only booleans (`{ ok }`, `exists`, `found`, `matched`) and allowlisted frame names (`LIST_FRAMES`) are returned. No `eval` / remote code — all actions are statically bundled to meet Chrome Web Store and Firefox AMO MV3 policies.
-- **Website Integration Contract:**
-  - Auto-detect: `window.freedomJSConfig = () => ({ token, allowlist })` (probed when user clicks toolbar icon).
-  - Connect button: `window.postMessage({ channel: 'FREEDOMJS_CONNECT', token, allowlist }, location.origin)` (opens approval popup; `FREEDOMJS_DETECT` → `FREEDOMJS_INSTALLED`).
+- **Website Auto-Setup Integration Contract (ADR-04):**
+  1. `window.freedomJSConfig = () => ({ token, allowlist })` (JS hook probed on toolbar icon click).
+  2. `<meta name="freedomjs-token" content="...">` + `<meta name="freedomjs-allowlist" content="*.gov">` or `<meta name="freedomjs-config" content='{"token":"...","allowlist":["*.gov"]}'>` (fallback probed on toolbar icon click).
+  3. Declarative HTML button: `<button data-freedomjs-connect data-freedomjs-token="..." data-freedomjs-allowlist="*.gov">` (trusted click only; falls back to `<meta>` tags).
+  4. Programmatic `window.postMessage({ channel: 'FREEDOMJS_CONNECT', token, allowlist }, location.origin)` (requires active `navigator.userActivation`; `FREEDOMJS_DETECT` → `FREEDOMJS_INSTALLED`; notifies page via `FREEDOMJS_CONNECT_COMPLETE` `{ approved: true/false }` and auto-closes modal).
 - **Popup message types (`handleMessage`):** Guarded by `sender.url.startsWith(ext.runtime.getURL(''))`: `POPUP_GET_SITES`, `POPUP_PROBE_TAB`, `POPUP_GET_PENDING`, `POPUP_CLEAR_PENDING`, `POPUP_REGISTER`, `POPUP_UPDATE_ALLOWLIST`, `POPUP_EXTEND`, `POPUP_TOGGLE_DISABLE`, `POPUP_REMOVE`.
 
 ### `src/bridge.js` & `src/connect.js`
@@ -66,6 +68,7 @@ You do **not** need to read `manifest.base.json`, `build.py`, `examples/google-t
   1. `docs/adrs/adr-01-token-scoped-iframe-automation.md` — Core MV3 dual-browser architecture.
   2. `docs/adrs/adr-02-security-model-and-store-compliance.md` — Security model (booleans/frame-names only, wildcard allowlists, user approval, Chrome/Firefox store compliance without `eval`).
   3. `docs/adrs/adr-03-whitelisted-command-basis.md` — Full 13-command whitelist specification + `PING` / `LIST_FRAMES`.
+  4. `docs/adrs/adr-04-website-auto-setup.md` — Website auto-setup mechanisms (JS hook, `<meta>` tags, `data-freedomjs-connect`, `FREEDOMJS_CONNECT` + OAuth-style modal).
 
 ## Critical Browser Gotchas (Do Not Regress)
 

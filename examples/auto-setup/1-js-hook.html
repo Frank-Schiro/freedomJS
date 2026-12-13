@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Method A: window.freedomJSConfig() — freedomJS</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; height: 100vh; background: #0f172a; color: #e2e8f0; }
+    header { padding: 10px 14px; background: #1e293b; border-bottom: 1px solid #334155; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+    a { color: #93c5fd; text-decoration: none; font-size: 12px; }
+    .badge { padding: 3px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .badge.ok { background: #064e3b; color: #34d399; }
+    .badge.off { background: #7f1d1d; color: #fca5a5; }
+    .hint { color: #cbd5e1; font-size: 12px; }
+    input[type="text"] { padding: 6px 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-size: 12px; width: 210px; }
+    button { padding: 6px 11px; border: none; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .primary { background: #4f46e5; color: #fff; }
+    .secondary { background: #334155; color: #f1f5f9; }
+    #status { font-size: 12px; color: #94a3b8; }
+    iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="index.html">&larr; All 4</a>
+    <strong>Method A: <code>window.freedomJSConfig()</code></strong>
+    <span id="connBadge" class="badge off">Not Connected</span>
+    <span class="hint">Click the <strong>freedomJS</strong> toolbar icon &rarr; auto-fills token + <code>google.com</code>.</span>
+    <button id="pingBtn" class="secondary">Check</button>
+    <button id="reloadBtn" class="secondary">Reload Iframe</button>
+    <input id="queryInput" type="text" value="Method A JS hook works!">
+    <button id="typeBtn" class="primary">Type &amp; Verify</button>
+    <span id="status"></span>
+  </header>
+
+  <iframe id="googleFrame" name="method-a-google" src="https://www.google.com" title="Google"></iframe>
+
+  <script>
+    const TOKEN = 'demo-token-method-a-js-hook';
+
+    // Method A: Passive JS config hook probed when user clicks the freedomJS toolbar icon
+    window.freedomJSConfig = () => ({
+      token: TOKEN,
+      allowlist: ['google.com']
+    });
+
+    const connBadge = document.getElementById('connBadge');
+    const statusEl = document.getElementById('status');
+    const frame = document.getElementById('googleFrame');
+    const queryInput = document.getElementById('queryInput');
+
+    let seq = 0;
+    const pending = new Map();
+
+    window.addEventListener('message', e => {
+      if (e.source !== window || !e.data) return;
+      if (e.data.channel === 'FREEDOMJS_READY') { checkConnection(); return; }
+      if (e.data.channel === 'FREEDOMJS_RES' && pending.has(e.data.id)) {
+        const { resolve, timer } = pending.get(e.data.id);
+        clearTimeout(timer);
+        pending.delete(e.data.id);
+        resolve(e.data);
+      }
+    });
+
+    function freedomRequest(body, timeoutMs = 5000) {
+      return new Promise(resolve => {
+        const id = `a-${++seq}`;
+        const timer = setTimeout(() => { pending.delete(id); resolve({ ok: false, error: 'Not connected' }); }, timeoutMs);
+        pending.set(id, { resolve, timer });
+        window.postMessage({ channel: 'FREEDOMJS_REQ', id, token: TOKEN, ...body }, location.origin);
+      });
+    }
+
+    let checkSeq = 0;
+    let wasConnected = false;
+    async function checkConnection() {
+      if (location.protocol === 'file:') {
+        statusEl.textContent = 'Serve over http://localhost (file:// is not supported)';
+        return;
+      }
+      const mySeq = ++checkSeq;
+      statusEl.textContent = 'Checking…';
+      const res = await freedomRequest({ command: 'PING' }, 1500);
+      if (mySeq !== checkSeq) return;
+      if (res.ok && res.connected) {
+        connBadge.textContent = `Connected (${(res.allowlist || []).join(', ') || 'all'})`;
+        connBadge.className = 'badge ok';
+        if (!wasConnected) {
+          wasConnected = true;
+          statusEl.textContent = 'Connected! Reloading Google iframe…';
+          frame.src = 'https://www.google.com/?t=' + Date.now();
+        } else {
+          statusEl.textContent = 'Connected!';
+        }
+      } else {
+        wasConnected = false;
+        connBadge.textContent = 'Not Connected';
+        connBadge.className = 'badge off';
+        statusEl.textContent = (res.error || 'Not connected') + ' — click the freedomJS toolbar icon';
+      }
+    }
+
+    document.getElementById('pingBtn').addEventListener('click', checkConnection);
+    document.getElementById('reloadBtn').addEventListener('click', () => { frame.src = 'https://www.google.com/?t=' + Date.now(); });
+    document.getElementById('typeBtn').addEventListener('click', async () => {
+      const fill = await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: 'google.com', action: 'fill', selector: 'textarea[name="q"], input[name="q"]', value: queryInput.value, delay: 15 }, 10000);
+      if (!fill.ok) { statusEl.textContent = `Error: ${fill.error || 'fill failed'}`; return; }
+      const ver = await freedomRequest({ command: 'IFRAME_ACTION', iframeUrl: 'google.com', action: 'verify', selector: 'textarea[name="q"], input[name="q"]', expected: queryInput.value });
+      statusEl.textContent = `fill=${fill.ok}, verified=${Boolean(ver.matched)}`;
+    });
+
+    setTimeout(checkConnection, 400);
+  </script>
+</body>
+</html>

@@ -1,5 +1,8 @@
 (() => {
-  if (window.__freedomJSBridgeLoaded) return;
+  if (window.__freedomJSBridgeLoaded) {
+    window.postMessage({ channel: 'FREEDOMJS_READY' }, window.location.origin);
+    return;
+  }
   window.__freedomJSBridgeLoaded = true;
 
   window.addEventListener('message', event => {

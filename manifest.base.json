@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
   "name": "freedomJS",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Token-authorized, allowlist-scoped, write-only iframe automation with 24-hour expiration.",
   "permissions": [
+    "activeTab",
     "storage",
     "declarativeNetRequest",
     "scripting",

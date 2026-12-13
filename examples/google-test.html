@@ -113,6 +113,11 @@
         checkConnection();
         return;
       }
+      if (msg.channel === 'FREEDOMJS_CONNECT_COMPLETE') {
+        statusEl.textContent = msg.approved ? 'Approved in freedomJS!' : 'Connection declined in freedomJS';
+        if (msg.approved) checkConnection();
+        return;
+      }
       if (msg.channel === 'FREEDOMJS_RES' && pending.has(msg.id)) {
         const { resolve, timer } = pending.get(msg.id);
         clearTimeout(timer);

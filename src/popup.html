@@ -53,7 +53,10 @@
       <label for="allowlistInput">Allowed Target Domains <span class="hint">(blank = all domains)</span></label>
       <input id="allowlistInput" type="text" placeholder="e.g. google.com, *.gov, *.house.gov" autocomplete="off" spellcheck="false">
     </div>
-    <button id="addBtn" class="primary full">Approve &amp; Add Website (24h)</button>
+    <div class="btn-row">
+      <button id="addBtn" class="primary full">Approve &amp; Add Website (24h)</button>
+      <button id="declineBtn" class="btn-danger hidden">Decline</button>
+    </div>
   </section>
 
   <div id="feedback" class="feedback" role="status"></div>

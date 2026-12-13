@@ -160,9 +160,9 @@ async function syncActiveSites() {
 
 async function injectBridgeIntoOpenTabs(origin) {
   try {
-    const tabs = await ext.tabs.query({ url: originToMatchPattern(origin) });
+    const tabs = await ext.tabs.query({});
     for (const tab of tabs) {
-      if (tab.id != null && tab.url && new URL(tab.url).origin === origin) {
+      if (tab.id != null && tab.url && /^https?:\/\//i.test(tab.url) && new URL(tab.url).origin === origin) {
         await ext.scripting.executeScript({
           target: { tabId: tab.id },
           files: ['bridge.js']
@@ -198,10 +198,22 @@ async function registerSite({ origin: rawOrigin, token: rawToken, allowlist: raw
     createdAt: now,
     expiresAt: now + DEFAULT_TTL_MS
   };
+  const pendingData = await ext.storage.local.get('pendingConnect');
+  const pending = pendingData.pendingConnect;
+
   await saveSites(sites);
   await ext.storage.local.remove('pendingConnect').catch(() => {});
   await syncActiveSites();
   await injectBridgeIntoOpenTabs(info.origin);
+
+  if (pending && pending.origin === info.origin && typeof pending.tabId === 'number') {
+    ext.tabs.sendMessage(pending.tabId, { channel: 'FREEDOMJS_CONNECT_COMPLETE', approved: true }).catch(() => {});
+    if (openApprovalWindowId != null) {
+      const wid = openApprovalWindowId;
+      openApprovalWindowId = null;
+      setTimeout(() => ext.windows.remove(wid).catch(() => {}), 150);
+    }
+  }
   return { ok: true, site: sites[info.origin], sites };
 }
 
@@ -255,15 +267,43 @@ async function removeSite(origin) {
 // Executed in MAIN world of active tab ONLY when user clicks the freedomJS toolbar icon
 function probeFreedomJSConfig() {
   try {
+    // 1. JS hook: window.freedomJSConfig (function or plain object)
     const raw = window.freedomJSConfig;
     const cfg = typeof raw === 'function' ? raw() : raw;
-    if (!cfg || typeof cfg !== 'object') return { found: false };
-    const token = typeof cfg.token === 'string' ? cfg.token.trim() : '';
-    const allowlist = Array.isArray(cfg.allowlist)
-      ? cfg.allowlist.map(x => String(x || '').trim()).filter(Boolean)
-      : (typeof cfg.allowlist === 'string' ? cfg.allowlist.split(/[\s,;]+/).filter(Boolean) : []);
-    if (!token && allowlist.length === 0) return { found: false };
-    return { found: true, token, allowlist };
+    if (cfg && typeof cfg === 'object') {
+      const token = typeof cfg.token === 'string' ? cfg.token.trim() : '';
+      const allowlist = Array.isArray(cfg.allowlist)
+        ? cfg.allowlist.map(x => String(x || '').trim()).filter(Boolean)
+        : (typeof cfg.allowlist === 'string' ? cfg.allowlist.split(/[\s,;]+/).filter(Boolean) : []);
+      if (token || allowlist.length > 0) {
+        return { found: true, source: 'js', token, allowlist };
+      }
+    }
+
+    // 2. Declarative HTML <meta> tags fallback
+    let token = '';
+    let allowlist = [];
+    const jsonMeta = document.querySelector('meta[name="freedomjs-config"]');
+    if (jsonMeta?.content) {
+      try {
+        const parsed = JSON.parse(jsonMeta.content);
+        if (parsed && typeof parsed === 'object') {
+          if (typeof parsed.token === 'string') token = parsed.token.trim();
+          if (Array.isArray(parsed.allowlist)) allowlist = parsed.allowlist.map(x => String(x || '').trim()).filter(Boolean);
+          else if (typeof parsed.allowlist === 'string') allowlist = parsed.allowlist.split(/[\s,;]+/).filter(Boolean);
+        }
+      } catch (_) {}
+    }
+    const tokMeta = document.querySelector('meta[name="freedomjs-token"]');
+    if (!token && tokMeta?.content) token = tokMeta.content.trim();
+    const allowMeta = document.querySelector('meta[name="freedomjs-allowlist"]');
+    if (allowlist.length === 0 && allowMeta?.content) {
+      allowlist = allowMeta.content.split(/[\s,;]+/).filter(Boolean);
+    }
+    if (token || allowlist.length > 0) {
+      return { found: true, source: 'meta', token, allowlist };
+    }
+    return { found: false };
   } catch (_) {
     return { found: false };
   }
@@ -277,8 +317,17 @@ async function probeTabConfig(tabId) {
       func: probeFreedomJSConfig
     });
     return (res && res[0] && res[0].result) || { found: false };
-  } catch (_) {
-    return { found: false };
+  } catch (mainErr) {
+    // Fallback to isolated world (still discovers <meta> tags if MAIN world is unsupported)
+    try {
+      const res = await ext.scripting.executeScript({
+        target: { tabId },
+        func: probeFreedomJSConfig
+      });
+      return (res && res[0] && res[0].result) || { found: false };
+    } catch (err) {
+      return { found: false, error: (err || mainErr)?.message || 'Unable to inspect active tab' };
+    }
   }
 }
 
@@ -301,10 +350,10 @@ async function handleConnectRequest(msg, sender) {
   const allowlist = normalizeAllowlist(msg.allowlist);
 
   await ext.storage.local.set({
-    pendingConnect: { origin, token, allowlist, createdAt: now }
+    pendingConnect: { origin, token, allowlist, tabId: sender.tab.id, createdAt: now }
   });
 
-  const popupUrl = ext.runtime.getURL('popup.html?pending=1');
+  const popupUrl = ext.runtime.getURL(`popup.html?pending=1&t=${now}`);
   if (openApprovalWindowId != null) {
     try {
       await ext.windows.update(openApprovalWindowId, { focused: true });
@@ -902,6 +951,20 @@ async function handleMessage(msg, sender) {
       return { ok: true, pending: null };
     }
     return { ok: true, pending: p };
+  }
+  if (msg.type === 'POPUP_DECLINE_PENDING') {
+    const data = await ext.storage.local.get('pendingConnect');
+    const p = data.pendingConnect;
+    await ext.storage.local.remove('pendingConnect').catch(() => {});
+    if (p && typeof p.tabId === 'number') {
+      ext.tabs.sendMessage(p.tabId, { channel: 'FREEDOMJS_CONNECT_COMPLETE', approved: false }).catch(() => {});
+    }
+    if (openApprovalWindowId != null) {
+      const wid = openApprovalWindowId;
+      openApprovalWindowId = null;
+      setTimeout(() => ext.windows.remove(wid).catch(() => {}), 50);
+    }
+    return { ok: true };
   }
   if (msg.type === 'POPUP_CLEAR_PENDING') {
     await ext.storage.local.remove('pendingConnect').catch(() => {});

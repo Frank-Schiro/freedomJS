@@ -20,6 +20,7 @@ const originInput = document.getElementById('originInput');
 const tokenInput = document.getElementById('tokenInput');
 const allowlistInput = document.getElementById('allowlistInput');
 const addBtn = document.getElementById('addBtn');
+const declineBtn = document.getElementById('declineBtn');
 
 const feedback = document.getElementById('feedback');
 const siteCount = document.getElementById('siteCount');
@@ -29,6 +30,7 @@ const sitesBody = document.getElementById('sitesBody');
 
 let currentTabId = null;
 let currentTabOrigin = null;
+let currentTabUrl = null;
 let isPendingMode = false;
 let forceShowAddForm = false;
 let latestSites = {};
@@ -90,6 +92,7 @@ async function detectCurrentTab() {
   try {
     const tabs = await ext.tabs.query({ active: true, currentWindow: true });
     const tab = tabs && tabs[0];
+    currentTabUrl = tab?.url || null;
     if (tab && tab.url && /^https?:\/\//i.test(tab.url)) {
       currentTabId = tab.id;
       currentTabOrigin = new URL(tab.url).origin;
@@ -97,6 +100,7 @@ async function detectCurrentTab() {
   } catch (_) {
     currentTabId = null;
     currentTabOrigin = null;
+    currentTabUrl = null;
   }
 }
 
@@ -271,8 +275,20 @@ curAdd24h.addEventListener('click', () => currentTabOrigin && onExtend(currentTa
 curToggle.addEventListener('click', () => currentTabOrigin && onToggleDisable(currentTabOrigin));
 curDelete.addEventListener('click', () => currentTabOrigin && onDelete(currentTabOrigin));
 
+async function closeSelfWindow() {
+  try {
+    const win = await ext.windows.getCurrent();
+    if (win && win.id != null) {
+      await ext.windows.remove(win.id);
+      return;
+    }
+  } catch (_) {}
+  window.close();
+}
+
 addBtn.addEventListener('click', async () => {
   setFeedback('');
+  const wasPending = isPendingMode;
   const res = await send({
     type: 'POPUP_REGISTER',
     origin: originInput.value,
@@ -284,12 +300,21 @@ addBtn.addEventListener('click', async () => {
     allowlistInput.value = '';
     forceShowAddForm = false;
     isPendingMode = false;
+    declineBtn.classList.add('hidden');
     setBanner('');
     setFeedback(`Registered ${res.site.origin} for 24h`);
     render(res.sites);
+    if (wasPending) {
+      setTimeout(() => closeSelfWindow(), 150);
+    }
   } else {
     setFeedback(res.error || 'Registration failed', true);
   }
+});
+
+declineBtn.addEventListener('click', async () => {
+  await send({ type: 'POPUP_DECLINE_PENDING' });
+  await closeSelfWindow();
 });
 
 (async () => {
@@ -304,6 +329,7 @@ addBtn.addEventListener('click', async () => {
     const pRes = await send({ type: 'POPUP_GET_PENDING' });
     if (pRes.ok && pRes.pending) {
       isPendingMode = true;
+      declineBtn.classList.remove('hidden');
       originInput.value = pRes.pending.origin;
       tokenInput.value = pRes.pending.token || '';
       allowlistInput.value = (pRes.pending.allowlist || []).join(', ');
@@ -317,14 +343,43 @@ addBtn.addEventListener('click', async () => {
     }
   }
 
-  // Auto-detect window.freedomJSConfig() if current tab isn't registered yet
-  if (currentTabId != null && currentTabOrigin && !sites[currentTabOrigin]) {
+  // Warn if user opened a local file:// page directly instead of http://localhost
+  if (currentTabUrl && /^file:\/\//i.test(currentTabUrl)) {
+    setBanner('Local file:// pages cannot be registered. Serve over http://localhost (e.g. python3 -m http.server 8123).');
+    render(sites);
+    return;
+  }
+
+  // Auto-detect window.freedomJSConfig() or <meta> tags on the active tab
+  if (currentTabId != null && currentTabOrigin) {
     const probed = await send({ type: 'POPUP_PROBE_TAB', tabId: currentTabId });
     if (probed.ok && probed.found) {
-      originInput.value = currentTabOrigin;
-      if (probed.token) tokenInput.value = probed.token;
-      if (probed.allowlist?.length) allowlistInput.value = probed.allowlist.join(', ');
-      setBanner(`Auto-detected freedomJS config from ${currentTabOrigin} — review target domains & click Approve.`);
+      const existing = sites[currentTabOrigin];
+      if (!existing) {
+        originInput.value = currentTabOrigin;
+        if (probed.token) tokenInput.value = probed.token;
+        if (probed.allowlist?.length) allowlistInput.value = probed.allowlist.join(', ');
+        setBanner(`Auto-detected freedomJS config from ${currentTabOrigin} — review target domains & click Approve.`);
+      } else {
+        const nextToken = probed.token || existing.token;
+        const normAllow = list => (list || [])
+          .map(s => String(s || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0].split(':')[0].replace(/^\*\./, '').replace(/^\.+|\.+$/g, ''))
+          .filter(Boolean)
+          .sort()
+          .join(',');
+        const nextAllowStr = normAllow(probed.allowlist);
+        const curAllowStr = normAllow(existing.allowlist);
+        if (nextToken !== existing.token || nextAllowStr !== curAllowStr) {
+          forceShowAddForm = true;
+          originInput.value = currentTabOrigin;
+          tokenInput.value = nextToken;
+          allowlistInput.value = (probed.allowlist || []).join(', ');
+          addCardTitle.textContent = 'Updated Config Detected — Review & Approve';
+          setBanner(`New freedomJS config detected on ${currentTabOrigin} — review token/targets & click Approve to update.`);
+        }
+      }
+    } else if (probed.error) {
+      setBanner(`Could not auto-detect config on this tab (${probed.error}).`);
     }
   }
 
