@@ -1,18 +1,24 @@
 const ext = globalThis.browser || globalThis.chrome;
 
 const toggleAddBtn = document.getElementById('toggleAddBtn');
+const detectBanner = document.getElementById('detectBanner');
+
 const currentSiteCard = document.getElementById('currentSiteCard');
 const currentOriginEl = document.getElementById('currentOrigin');
 const currentBadgeEl = document.getElementById('currentBadge');
 const currentTtlEl = document.getElementById('currentTtl');
+const curAllowlistInput = document.getElementById('curAllowlistInput');
+const curSaveAllowlist = document.getElementById('curSaveAllowlist');
 const curAdd1h = document.getElementById('curAdd1h');
 const curAdd24h = document.getElementById('curAdd24h');
 const curToggle = document.getElementById('curToggle');
 const curDelete = document.getElementById('curDelete');
 
 const addSiteCard = document.getElementById('addSiteCard');
+const addCardTitle = document.getElementById('addCardTitle');
 const originInput = document.getElementById('originInput');
 const tokenInput = document.getElementById('tokenInput');
+const allowlistInput = document.getElementById('allowlistInput');
 const addBtn = document.getElementById('addBtn');
 
 const feedback = document.getElementById('feedback');
@@ -21,7 +27,9 @@ const emptyState = document.getElementById('emptyState');
 const sitesTable = document.getElementById('sitesTable');
 const sitesBody = document.getElementById('sitesBody');
 
+let currentTabId = null;
 let currentTabOrigin = null;
+let isPendingMode = false;
 let forceShowAddForm = false;
 let latestSites = {};
 
@@ -40,6 +48,16 @@ function send(msg) {
 function setFeedback(text, isError = false) {
   feedback.textContent = text;
   feedback.className = `feedback ${text ? (isError ? 'err' : 'ok') : ''}`;
+}
+
+function setBanner(text) {
+  if (!text) {
+    detectBanner.classList.add('hidden');
+    detectBanner.textContent = '';
+  } else {
+    detectBanner.textContent = text;
+    detectBanner.classList.remove('hidden');
+  }
 }
 
 function getStatus(site) {
@@ -63,14 +81,21 @@ function formatRemaining(site) {
   return `${hours}h ${mins}m`;
 }
 
-async function detectCurrentTabOrigin() {
+function formatAllowlist(allowlist) {
+  if (!Array.isArray(allowlist) || allowlist.length === 0) return 'All domains';
+  return allowlist.join(', ');
+}
+
+async function detectCurrentTab() {
   try {
     const tabs = await ext.tabs.query({ active: true, currentWindow: true });
     const tab = tabs && tabs[0];
     if (tab && tab.url && /^https?:\/\//i.test(tab.url)) {
+      currentTabId = tab.id;
       currentTabOrigin = new URL(tab.url).origin;
     }
   } catch (_) {
+    currentTabId = null;
     currentTabOrigin = null;
   }
 }
@@ -108,9 +133,8 @@ async function onDelete(origin) {
 function render(sites) {
   latestSites = sites || {};
   const list = Object.values(latestSites).sort((a, b) => b.expiresAt - a.expiresAt);
-  const currentEntry = currentTabOrigin ? latestSites[currentTabOrigin] : null;
+  const currentEntry = (!isPendingMode && currentTabOrigin) ? latestSites[currentTabOrigin] : null;
 
-  // Top section: Current site controls OR Add site form (with auto-filled domain)
   if (currentEntry) {
     const st = getStatus(currentEntry);
     currentSiteCard.classList.remove('hidden');
@@ -121,6 +145,7 @@ function render(sites) {
     currentBadgeEl.textContent = st.label;
     currentBadgeEl.className = `badge ${st.cls}`;
     currentTtlEl.textContent = `Time left: ${formatRemaining(currentEntry)}`;
+    curAllowlistInput.value = Array.isArray(currentEntry.allowlist) ? currentEntry.allowlist.join(', ') : '';
 
     curToggle.textContent = currentEntry.disabled ? 'Enable' : 'Disable';
     curToggle.className = currentEntry.disabled ? 'btn-enable' : 'btn-warn';
@@ -139,7 +164,6 @@ function render(sites) {
     }
   }
 
-  // Table of all configured sites
   siteCount.textContent = String(list.length);
   sitesBody.innerHTML = '';
 
@@ -159,14 +183,23 @@ function render(sites) {
     const tdSite = document.createElement('td');
     const siteCell = document.createElement('div');
     siteCell.className = 'site-cell';
+
     const originSpan = document.createElement('span');
     originSpan.className = 'site-origin';
     originSpan.textContent = site.origin;
     originSpan.title = site.origin;
+
+    const targetsSpan = document.createElement('span');
+    targetsSpan.className = 'site-targets';
+    const targetText = formatAllowlist(site.allowlist);
+    targetsSpan.textContent = `Targets: ${targetText}`;
+    targetsSpan.title = `Allowed targets: ${targetText}`;
+
     const badge = document.createElement('span');
     badge.className = `badge ${st.cls}`;
     badge.textContent = st.label;
-    siteCell.append(originSpan, badge);
+
+    siteCell.append(originSpan, targetsSpan, badge);
     tdSite.appendChild(siteCell);
 
     const tdTtl = document.createElement('td');
@@ -209,8 +242,28 @@ function render(sites) {
 
 toggleAddBtn.addEventListener('click', () => {
   forceShowAddForm = !forceShowAddForm;
-  if (forceShowAddForm) originInput.value = '';
+  if (forceShowAddForm) {
+    originInput.value = '';
+    tokenInput.value = '';
+    allowlistInput.value = '';
+  }
   render(latestSites);
+});
+
+curSaveAllowlist.addEventListener('click', async () => {
+  if (!currentTabOrigin) return;
+  setFeedback('');
+  const res = await send({
+    type: 'POPUP_UPDATE_ALLOWLIST',
+    origin: currentTabOrigin,
+    allowlist: curAllowlistInput.value
+  });
+  if (res.ok) {
+    setFeedback(`Updated allowed targets for ${currentTabOrigin}`);
+    render(res.sites);
+  } else {
+    setFeedback(res.error || 'Failed to update targets', true);
+  }
 });
 
 curAdd1h.addEventListener('click', () => currentTabOrigin && onExtend(currentTabOrigin, 1));
@@ -223,11 +276,15 @@ addBtn.addEventListener('click', async () => {
   const res = await send({
     type: 'POPUP_REGISTER',
     origin: originInput.value,
-    token: tokenInput.value
+    token: tokenInput.value,
+    allowlist: allowlistInput.value
   });
   if (res.ok) {
     tokenInput.value = '';
+    allowlistInput.value = '';
     forceShowAddForm = false;
+    isPendingMode = false;
+    setBanner('');
     setFeedback(`Registered ${res.site.origin} for 24h`);
     render(res.sites);
   } else {
@@ -236,7 +293,40 @@ addBtn.addEventListener('click', async () => {
 });
 
 (async () => {
-  await detectCurrentTabOrigin();
-  const res = await send({ type: 'POPUP_GET_SITES' });
-  if (res.ok) render(res.sites);
+  const params = new URLSearchParams(window.location.search);
+  const wantPending = params.get('pending') === '1';
+
+  await detectCurrentTab();
+  const sitesRes = await send({ type: 'POPUP_GET_SITES' });
+  const sites = sitesRes.ok ? sitesRes.sites : {};
+
+  if (wantPending) {
+    const pRes = await send({ type: 'POPUP_GET_PENDING' });
+    if (pRes.ok && pRes.pending) {
+      isPendingMode = true;
+      originInput.value = pRes.pending.origin;
+      tokenInput.value = pRes.pending.token || '';
+      allowlistInput.value = (pRes.pending.allowlist || []).join(', ');
+      addCardTitle.textContent = 'Connection Request — Review & Approve';
+      const targetDesc = pRes.pending.allowlist?.length
+        ? pRes.pending.allowlist.join(', ')
+        : 'ALL domains';
+      setBanner(`"${pRes.pending.origin}" wants to connect (targets: ${targetDesc}). Review and click Approve below.`);
+      render(sites);
+      return;
+    }
+  }
+
+  // Auto-detect window.freedomJSConfig() if current tab isn't registered yet
+  if (currentTabId != null && currentTabOrigin && !sites[currentTabOrigin]) {
+    const probed = await send({ type: 'POPUP_PROBE_TAB', tabId: currentTabId });
+    if (probed.ok && probed.found) {
+      originInput.value = currentTabOrigin;
+      if (probed.token) tokenInput.value = probed.token;
+      if (probed.allowlist?.length) allowlistInput.value = probed.allowlist.join(', ');
+      setBanner(`Auto-detected freedomJS config from ${currentTabOrigin} — review target domains & click Approve.`);
+    }
+  }
+
+  render(sites);
 })();

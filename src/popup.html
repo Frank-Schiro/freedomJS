@@ -14,6 +14,8 @@
     <button id="toggleAddBtn" class="ghost hidden">+ Add another site</button>
   </header>
 
+  <div id="detectBanner" class="banner hidden"></div>
+
   <!-- Shown when current tab's domain is already registered -->
   <section id="currentSiteCard" class="card current-card hidden">
     <div class="card-top">
@@ -24,6 +26,10 @@
       <span id="currentBadge" class="badge"></span>
     </div>
     <div id="currentTtl" class="ttl-lg"></div>
+    <div class="allowlist-edit">
+      <input id="curAllowlistInput" type="text" placeholder="Allowed targets: *.gov, google.com (blank = all)" autocomplete="off" spellcheck="false">
+      <button id="curSaveAllowlist" class="ghost">Save Targets</button>
+    </div>
     <div class="btn-row">
       <button id="curAdd1h" class="btn-time">+1h</button>
       <button id="curAdd24h" class="btn-time">+24h</button>
@@ -32,9 +38,9 @@
     </div>
   </section>
 
-  <!-- Shown when current tab's domain is not yet registered (or when "+ Add another site" is toggled) -->
+  <!-- Shown when current tab's domain is not yet registered, or on Connect request, or toggled -->
   <section id="addSiteCard" class="card">
-    <div class="label-sm">Register Website (24h default)</div>
+    <div id="addCardTitle" class="label-sm">Register Website (24h default)</div>
     <div class="field">
       <label for="originInput">Website Domain</label>
       <input id="originInput" type="url" placeholder="https://example.com" autocomplete="off" spellcheck="false">
@@ -43,7 +49,11 @@
       <label for="tokenInput">Website Token</label>
       <input id="tokenInput" type="text" placeholder="Paste token from website" autocomplete="off" spellcheck="false">
     </div>
-    <button id="addBtn" class="primary full">Add Website (24h)</button>
+    <div class="field">
+      <label for="allowlistInput">Allowed Target Domains <span class="hint">(blank = all domains)</span></label>
+      <input id="allowlistInput" type="text" placeholder="e.g. google.com, *.gov, *.house.gov" autocomplete="off" spellcheck="false">
+    </div>
+    <button id="addBtn" class="primary full">Approve &amp; Add Website (24h)</button>
   </section>
 
   <div id="feedback" class="feedback" role="status"></div>

@@ -22,7 +22,7 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
     .badge {
       padding: 3px 8px;
@@ -40,18 +40,20 @@
       color: #f8fafc;
       font-size: 13px;
     }
-    #pairingToken { width: 220px; font-family: monospace; font-size: 11px; }
-    #queryInput { width: 240px; }
+    #pairingToken { width: 190px; font-family: monospace; font-size: 11px; }
+    #queryInput { width: 220px; }
     button {
-      padding: 7px 12px;
+      padding: 7px 11px;
       border: none;
       border-radius: 6px;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
     .primary { background: #4f46e5; color: #fff; }
     .primary:hover { background: #4338ca; }
+    .connect { background: #0891b2; color: #fff; }
+    .connect:hover { background: #0e7490; }
     .secondary { background: #334155; color: #f1f5f9; }
     .secondary:hover { background: #475569; }
     #status { font-size: 12px; color: #94a3b8; }
@@ -62,19 +64,22 @@
   <header>
     <strong>freedomJS Test</strong>
     <span id="connBadge" class="badge off">Not Connected</span>
-    <input id="pairingToken" type="text" readonly title="Paste this into the freedomJS popup">
+    <button id="connectBtn" class="connect">Connect freedomJS</button>
+    <input id="pairingToken" type="text" readonly title="Token (also auto-detected via window.freedomJSConfig)">
     <button id="copyTokenBtn" class="secondary">Copy Token</button>
     <button id="pingBtn" class="secondary">Check Connection</button>
     <button id="reloadFrameBtn" class="secondary">Reload Google Iframe</button>
-    <input id="queryInput" type="text" value="freedomJS iframe automation works!" placeholder="Text to type into Google">
-    <button id="typeBtn" class="primary">Type into Google Search</button>
+    <input id="queryInput" type="text" value="freedomJS allowlist works!" placeholder="Text to type into Google">
+    <button id="typeBtn" class="primary">Type &amp; Verify</button>
     <span id="status"></span>
   </header>
 
-  <iframe id="googleFrame" src="https://www.google.com" title="Google"></iframe>
+  <iframe id="googleFrame" name="google-search-frame" src="https://www.google.com" title="Google"></iframe>
 
   <script>
     const TOKEN_STORAGE_KEY = 'freedomjs_demo_secret';
+    const REQUESTED_ALLOWLIST = ['google.com'];
+
     let secret = localStorage.getItem(TOKEN_STORAGE_KEY);
     if (!secret) {
       const bytes = new Uint8Array(16);
@@ -82,6 +87,12 @@
       secret = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
       localStorage.setItem(TOKEN_STORAGE_KEY, secret);
     }
+
+    // Auto-detected when the user clicks the freedomJS toolbar icon
+    window.freedomJSConfig = () => ({
+      token: secret,
+      allowlist: REQUESTED_ALLOWLIST
+    });
 
     const tokenEl = document.getElementById('pairingToken');
     const connBadge = document.getElementById('connBadge');
@@ -129,7 +140,8 @@
       const res = await freedomRequest({ command: 'PING' }, 1500);
       if (res.ok && res.connected) {
         const hrs = Math.max(0, (res.expiresAt - Date.now()) / 3600000).toFixed(1);
-        connBadge.textContent = `Connected (${hrs}h left)`;
+        const scope = res.allowlist?.length ? res.allowlist.join(', ') : 'all';
+        connBadge.textContent = `Connected (${hrs}h · ${scope})`;
         connBadge.className = 'badge ok';
         statusEl.textContent = '';
       } else {
@@ -140,9 +152,17 @@
       return res;
     }
 
+    document.getElementById('connectBtn').addEventListener('click', () => {
+      window.postMessage(
+        { channel: 'FREEDOMJS_CONNECT', token: secret, allowlist: REQUESTED_ALLOWLIST },
+        window.location.origin
+      );
+      statusEl.textContent = 'Requested freedomJS connection — approve in popup';
+    });
+
     document.getElementById('copyTokenBtn').addEventListener('click', async () => {
       await navigator.clipboard.writeText(secret);
-      statusEl.textContent = 'Token copied — click the freedomJS toolbar icon and paste it';
+      statusEl.textContent = 'Token copied — click the freedomJS toolbar icon';
     });
 
     document.getElementById('pingBtn').addEventListener('click', checkConnection);
@@ -152,20 +172,27 @@
     });
 
     document.getElementById('typeBtn').addEventListener('click', async () => {
-      statusEl.textContent = 'Typing into Google iframe…';
-      const res = await freedomRequest({
+      statusEl.textContent = 'Filling Google search bar…';
+      const fillRes = await freedomRequest({
         command: 'IFRAME_ACTION',
         iframeUrl: 'google.com',
-        action: 'type',
+        action: 'fill',
         selector: 'textarea[name="q"], input[name="q"]',
-        text: queryInput.value,
-        delay: 25
+        value: queryInput.value,
+        delay: 20
       }, 15000);
-      if (res.ok) {
-        statusEl.textContent = `Typed into Google search bar: "${res.value}"`;
-      } else {
-        statusEl.textContent = `Error: ${res.error}`;
+      if (!fillRes.ok) {
+        statusEl.textContent = `Error: ${fillRes.error || 'fill failed'}`;
+        return;
       }
+      const verifyRes = await freedomRequest({
+        command: 'IFRAME_ACTION',
+        iframeUrl: 'google.com',
+        action: 'verify',
+        selector: 'textarea[name="q"], input[name="q"]',
+        expected: queryInput.value
+      }, 5000);
+      statusEl.textContent = `fill=${fillRes.ok}, verified=${Boolean(verifyRes.matched)}`;
     });
 
     setTimeout(checkConnection, 400);
