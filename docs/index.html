@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>freedomJS — Safe, Write-Only Website Automation with Vanilla JS</title>
-  <meta name="description" content="Manifest V3 browser extension for Chrome &amp; Firefox combining per-site target domain allowlists, 16 whitelisted write-only commands (booleans only), headless-safe CAPTCHA &amp; human-in-loop handoffs, and 1-click developer auto-setup.">
+  <meta name="description" content="Manifest V3 browser extension for Chrome &amp; Firefox combining per-site target domain allowlists, 16 whitelisted write-only commands (booleans &amp; counts only), headless-safe CAPTCHA &amp; human-in-loop handoffs, and 1-click developer auto-setup.">
   <link rel="icon" type="image/png" href="assets/icon48.png">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -47,7 +47,7 @@
         </div>
         <h1>Safely automate any website<br><span class="gradient-text">using plain Vanilla JS.</span></h1>
         <p class="hero-sub">
-          <strong>freedomJS</strong> pairs target-allowlisted <code>X-Frame-Options</code> / <code>CSP</code> header stripping with <strong>16 whitelisted, write-only DOM commands</strong> that return <strong>booleans only</strong>&mdash;including headless-safe <strong>CAPTCHA spotlight</strong> and <strong>human-in-loop</strong> handoffs. Onboard users in one click with built-in auto-setup and drive cross-origin iframes via <code>window.postMessage</code>&mdash;with zero scraping risk and zero <code>eval()</code>.
+          <strong>freedomJS</strong> pairs target-allowlisted <code>X-Frame-Options</code> / <code>CSP</code> header stripping with <strong>16 whitelisted, write-only DOM commands</strong> that return <strong>booleans &amp; match counts only</strong>&mdash;including headless-safe <strong>CAPTCHA spotlight</strong> and <strong>human-in-loop</strong> handoffs. Onboard users in one click with built-in auto-setup and drive cross-origin iframes via <code>window.postMessage</code>&mdash;with zero scraping risk and zero <code>eval()</code>.
         </p>
 
         <div id="install" class="hero-cta">
@@ -63,7 +63,7 @@
         </div>
 
         <div class="hero-meta">
-          <span>Booleans-only return contract</span>
+          <span>Booleans &amp; counts return contract</span>
           <span>&bull;</span>
           <span>Wildcard target allowlists</span>
           <span>&bull;</span>
@@ -252,7 +252,7 @@
           <article class="card">
             <div class="step-num">03</div>
             <h3>Write-Only Vanilla JS</h3>
-            <p>Drive forms, dropdowns, sliders, uploads, CAPTCHAs, and human-in-loop flows using <strong>16 whitelisted commands</strong> over <code>window.postMessage</code>. Every action returns booleans only&mdash;never page content.</p>
+            <p>Drive forms, dropdowns, sliders, uploads, CAPTCHAs, and human-in-loop flows using <strong>16 whitelisted commands</strong> over <code>window.postMessage</code>. Every action returns booleans &amp; match counts only&mdash;never page content.</p>
           </article>
         </div>
       </div>
@@ -391,8 +391,8 @@
 
         <div class="features-grid">
           <article class="card">
-            <h3>Write-Only Return Contract (Booleans Only)</h3>
-            <p>DOM-reading commands are forbidden. Every <code>IFRAME_ACTION</code> returns booleans/enums only (<code>ok</code>, <code>exists</code>, <code>found</code>, <code>matched</code>, <code>solved</code>, <code>completed</code>)&mdash;never page text, HTML, cookies, CAPTCHA tokens, or input values. <code>LIST_FRAMES</code> exposes only allowlisted frame IDs, names, and hosts.</p>
+            <h3>Write-Only Return Contract (Booleans &amp; Counts Only)</h3>
+            <p>DOM-reading commands are forbidden. Every <code>IFRAME_ACTION</code> returns booleans, match counts, or static provider enums only (<code>ok</code>, <code>exists</code>, <code>count</code>, <code>found</code>, <code>matched</code>, <code>solved</code>, <code>completed</code>)&mdash;never page text, HTML, cookies, CAPTCHA tokens, or input values. <code>LIST_FRAMES</code> exposes only allowlisted frame IDs, names, and hosts.</p>
           </article>
           <article class="card">
             <h3>Per-Site Wildcard Target Allowlists</h3>

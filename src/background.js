@@ -527,8 +527,9 @@ async function runIframeAction(cmd) {
 
     if (spec.labelText) {
       const needle = clean(spec.labelText).toLowerCase();
-      // 1. Try <label> matching text
+      // 1. Try <label> matching text (collect all unique matches for count & index pagination)
       const labels = [...scope.querySelectorAll('label')].filter(l => clean(l.textContent).toLowerCase().includes(needle));
+      const matched = [];
       for (const l of labels) {
         let target = l.control || null;
         if (!target) {
@@ -538,9 +539,12 @@ async function runIframeAction(cmd) {
         if (!target) {
           target = l.querySelector(spec.selector || 'input, textarea, select, [role="combobox"], [role="textbox"]');
         }
-        if (target && (!spec.visible || isVisible(target))) {
-          return [target];
+        if (target && (!spec.selector || target.matches(spec.selector)) && (!spec.visible || isVisible(target))) {
+          if (!matched.includes(target)) matched.push(target);
         }
+      }
+      if (matched.length > 0) {
+        return matched;
       }
       // 2. Try <fieldset><legend> matching text
       const fieldsets = [...scope.querySelectorAll('fieldset')].filter(fs => {
@@ -575,10 +579,11 @@ async function runIframeAction(cmd) {
 
   const action = cmd.action;
 
-  // 1. exists
+  // 1. exists (returns boolean existence at index + total match count for pagination/ambiguity checks)
   if (action === 'exists') {
-    const el = resolveOne(cmd);
-    return { ok: true, exists: Boolean(el) };
+    const nodes = resolveAll(cmd);
+    const idx = typeof cmd.index === 'number' && cmd.index >= 0 ? cmd.index : 0;
+    return { ok: true, exists: Boolean(nodes[idx]), count: nodes.length };
   }
 
   // 2. waitFor

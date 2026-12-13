@@ -27,17 +27,17 @@ Standardize the freedomJS protocol on **2 session/discovery commands** (`PING`, 
 - **Frame targeting:** `frameId` (from `LIST_FRAMES`), `iframeUrl` (substring match), or `frameIndex` (0-based subframe index; defaults to first subframe). Always validated against `isTargetAllowed(target.url, allowlist)`.
 - **Element targeting:**
   - `selector` — CSS selector (`querySelectorAll`)
-  - `index` — 0-based index into matching elements (default `0`)
+  - `index` — 0-based pagination index into matching elements (default `0`; works across both `selector` and `labelText` matches so callers can iterate `0 .. count - 1`)
   - `within` — optional container CSS selector to scope the search
   - `text` — optional case-insensitive substring match against element text
-  - `labelText` — matches `<label>` (resolving `.control` / `for`) or `<fieldset><legend>`
+  - `labelText` — matches all `<label>` elements containing the text (resolving unique `.control` / `for` targets, filtered by `selector` and `visible` when provided) or `<fieldset><legend>`
   - `visible` — boolean; when `true`, requires `getClientRects().length > 0` and `visibility !== 'hidden'`
 
 ### 3. The 16 Whitelisted Write-Only Actions
 
 | # | Action | Parameters | Behavior | Return Shape |
 |---|---|---|---|---|
-| 1 | `exists` | target params | Check whether target element (or text gate) exists in the DOM | `{ ok: true, exists: boolean }` |
+| 1 | `exists` | target params | Check whether target element (at optional `index`, default `0`) exists in the DOM and return total match `count` for ambiguity detection or `index` pagination | `{ ok: true, exists: boolean, count: number }` |
 | 2 | `waitFor` | target params, `timeoutMs?` (default `5000`, max `30000`), `gone?` | Poll every 100ms until target appears (or disappears when `gone: true`) | `{ ok: boolean, found: boolean }` |
 | 3 | `fill` *(alias: `type`)* | target params, `value`/`text`, `delay?`, `append?` | Focus, set value via native prototype setter (React/Vue compatible), dispatch `input`/`change`/`blur`/`focusout`; supports char-by-char `delay`, `[contenteditable]`, and Flatpickr/Tom Select/Tagify/Quill hooks | `{ ok: boolean }` |
 | 4 | `select` | target params, `value?`, `label?` | Select `<select>` `<option>` by value or visible label (supports multi-select, Tom Select, Choices.js) and dispatch `input`/`change` | `{ ok: boolean }` |

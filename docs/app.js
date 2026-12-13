@@ -514,16 +514,15 @@ await freedomRequest({
   mimeType: 'application/pdf'
 });
 // -> { ok: true }`,
-    verify: `// 3. Wait for dynamic steps & verify values without reading page content
-const ready = await freedomRequest({
+    verify: `// 3. Check match count, paginate via index, wait, & verify without reading content
+const probe = await freedomRequest({
   command: 'IFRAME_ACTION',
   iframeUrl: 'house.gov',
-  action: 'waitFor',
-  selector: '#confirmation-banner',
-  visible: true,
-  timeoutMs: 8000
+  action: 'exists',
+  labelText: 'Address',
+  visible: true
 });
-// -> { ok: true, found: true }
+// -> { ok: true, exists: true, count: 2 } (paginate with index: 0, 1, ...)
 
 const check = await freedomRequest({
   command: 'IFRAME_ACTION',

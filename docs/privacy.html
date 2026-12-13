@@ -92,7 +92,7 @@
       <section class="policy-card">
         <h2>3. Write-Only Return Contract (No Page Scraping)</h2>
         <p>
-          freedomJS enforces a strict write-only boundary for cross-origin iframe automation. All 16 bundled DOM commands return <strong>booleans/enums only</strong> (such as <code>{ ok: true }</code>, <code>{ ok: true, matched: true }</code>, or <code>{ ok: true, solved: true }</code>) and never return page text, HTML, cookies, CAPTCHA tokens, or input values to the calling website.
+          freedomJS enforces a strict write-only boundary for cross-origin iframe automation. All 16 bundled DOM commands return <strong>booleans, match counts, or static provider enums only</strong> (such as <code>{ ok: true }</code>, <code>{ ok: true, exists: true, count: 2 }</code>, <code>{ ok: true, matched: true }</code>, or <code>{ ok: true, solved: true }</code>) and never return page text, HTML, cookies, CAPTCHA tokens, or input values to the calling website.
         </p>
       </section>
 
