@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>freedomJS — Generic Congress Contact Form Demo (*.house.gov / *.senate.gov)</title>
+  <title>freedomJS — House Contact Demo · Test My Representative (*.house.gov)</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -42,6 +42,30 @@
     }
     .badge.ok { background: #064e3b; color: #34d399; }
     .badge.off { background: #7f1d1d; color: #fca5a5; }
+    .badge.chamber {
+      background: #1e3a8a;
+      color: #93c5fd;
+      border: 1px solid #3b82f6;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      font-size: 11px;
+    }
+    .form-actions {
+      padding: 8px 12px 10px;
+      border-top: 1px solid #1e293b;
+      background: #0f172a;
+      display: flex;
+      gap: 8px;
+    }
+    .go-btn {
+      flex: 1;
+      background: #10b981;
+      color: #022c22;
+      font-weight: 700;
+      padding: 8px 12px;
+      font-size: 12px;
+    }
+    .go-btn:hover:not(:disabled) { background: #34d399; }
     select, input[type="text"], input[type="url"], input[type="email"], textarea {
       padding: 6px 8px;
       border-radius: 6px;
@@ -285,7 +309,8 @@
 <body>
   <header>
     <div class="header-row">
-      <span class="title">freedomJS — Generic Congress Contact Demo</span>
+      <span class="title">freedomJS — U.S. House Contact Demo</span>
+      <span class="badge chamber">House</span>
       <span id="connBadge" class="badge off">Not Connected</span>
       <button id="connectBtn" class="connect" type="button">Connect freedomJS</button>
       <input id="pairingToken" type="text" readonly title="Token (auto-detected via window.freedomJSConfig)">
@@ -303,8 +328,8 @@
     </div>
 
     <div class="header-row">
-      <span class="bar-label">Target Rep</span>
-      <select id="repPresetSelect" title="Choose a verified preset or enter any *.house.gov / *.senate.gov contact URL">
+      <span class="bar-label">House Rep</span>
+      <select id="repPresetSelect" title="Choose a verified House preset or enter your own *.house.gov contact URL">
         <option value="lofgren" selected>Rep. Zoe Lofgren (CA-18 · San Jose · Drupal EVO)</option>
         <option value="pelosi">Rep. Nancy Pelosi (CA-11 · San Francisco · Drupal EVO)</option>
         <option value="nadler">Rep. Jerry Nadler (NY-12 · New York · Fireside)</option>
@@ -316,12 +341,12 @@
         <option value="escobar">Rep. Veronica Escobar (TX-16 · El Paso · Fireside)</option>
         <option value="salazar">Rep. Maria Elvira Salazar (FL-27 · Miami · Drupal EVO)</option>
         <option value="beyer">Rep. Don Beyer (VA-08 · Alexandria · Fireside)</option>
-        <option value="custom">Custom URL…</option>
+        <option value="custom">Custom House Rep URL…</option>
       </select>
       <input
         id="targetUrlInput"
         type="url"
-        placeholder="https://example.house.gov/contact or https://example.senate.gov/contact"
+        placeholder="https://yourrep.house.gov/contact"
         value="https://lofgren.house.gov/address_authentication?form=/contact"
       >
       <button id="loadUrlBtn" class="secondary" type="button">Load URL</button>
@@ -330,11 +355,12 @@
 
   <div class="workspace">
     <aside>
-      <details id="profileDetails" class="profile-box">
+      <details id="profileDetails" class="profile-box" open>
         <summary>
-          <span>Constituent Profile</span>
-          <span class="summary-hint">Fake test data · Click to edit</span>
+          <span>Test My Representative (House)</span>
+          <span class="summary-hint">Enter address &amp; press Go</span>
         </summary>
+        <form id="testMyRepForm">
         <div class="profile-grid">
           <div class="field-group">
             <label for="profPrefix">Prefix</label>
@@ -365,8 +391,8 @@
             <input id="profStreet" type="text" value="200 E Santa Clara St">
           </div>
           <div class="field-group">
-            <label for="profAddress2">Address 2</label>
-            <input id="profAddress2" type="text" value="Suite 100">
+            <label for="profAddress2">Address 2 (optional)</label>
+            <input id="profAddress2" type="text" value="" placeholder="Apt / Suite (optional)">
           </div>
           <div class="field-group">
             <label for="profCity">City</label>
@@ -412,6 +438,10 @@
             <textarea id="profMessage">This is an automated test demonstrating freedomJS write-only iframe form filling. Do not submit.</textarea>
           </div>
         </div>
+        <div class="form-actions">
+          <button id="testMyRepGoBtn" class="go-btn" type="submit" disabled>Go — Test My Representative</button>
+        </div>
+        </form>
       </details>
 
       <div class="aside-head">
@@ -443,6 +473,8 @@
     </iframe>
   </div>
 
+  <script src="congress-questions.js"></script>
+  <script src="house-reps.js"></script>
   <script>
     const REQUESTED_ALLOWLIST = ['*.house.gov', '*.senate.gov'];
     const TOKEN_STORAGE_KEY = 'freedomjs_generic_congress_secret';
@@ -559,6 +591,9 @@
     const speedSelect = document.getElementById('speedSelect');
     const repPresetSelect = document.getElementById('repPresetSelect');
     const targetUrlInput = document.getElementById('targetUrlInput');
+    const testMyRepForm = document.getElementById('testMyRepForm');
+    const testMyRepGoBtn = document.getElementById('testMyRepGoBtn');
+    const profileDetails = document.getElementById('profileDetails');
     const loadUrlBtn = document.getElementById('loadUrlBtn');
     const stepListEl = document.getElementById('stepList');
     const progressText = document.getElementById('progressText');
@@ -810,6 +845,7 @@
         connBadge.textContent = `Connected (${hrs}h · ${scope})`;
         connBadge.className = 'badge ok';
         runBtn.disabled = isRunning;
+        testMyRepGoBtn.disabled = isRunning;
         manualBtn.disabled = false;
 
         if (!wasConnected) {
@@ -822,6 +858,7 @@
         connBadge.textContent = 'Not Connected';
         connBadge.className = 'badge off';
         runBtn.disabled = true;
+        testMyRepGoBtn.disabled = true;
         manualBtn.disabled = true;
         statusEl.textContent = res.error || 'Click "Connect freedomJS" to approve *.house.gov & *.senate.gov';
       }
@@ -892,112 +929,9 @@
       return null;
     }
 
-    // Find the first matching candidate spec in the active frame (optionally scoped to contact form)
-    async function findFirstCandidate(target, candidates, formScope) {
-      for (const spec of candidates) {
-        if (abortRun) return null;
-        const scoped = formScope && !spec.within ? { within: formScope, ...spec } : spec;
-        const res = await frameAction(target, { action: 'exists', ...scoped }, 2500);
-        if (res.ok && res.exists) return scoped;
-      }
-      return null;
-    }
-
-    // Stage 1: Address Lookup Gate Candidates
-    const ADDRESS_GATE_FIELDS = [
-      {
-        key: 'street',
-        label: 'Gate · Street Address',
-        kind: 'text',
-        candidates: [
-          { labelText: 'Street Address', visible: true },
-          { labelText: 'Address Line 1', visible: true },
-          { labelText: 'Street', visible: true },
-          { labelText: 'Address', visible: true },
-          { selector: 'input[name*="address_line1" i]', visible: true },
-          { selector: 'input[name*="address1" i]', visible: true },
-          { selector: 'input[name*="street" i]', visible: true },
-          { selector: 'input[autocomplete="street-address"]', visible: true },
-          { selector: 'input[autocomplete="address-line1"]', visible: true }
-        ]
-      },
-      {
-        key: 'city',
-        label: 'Gate · City',
-        kind: 'text',
-        candidates: [
-          { labelText: 'City', visible: true },
-          { selector: 'input[name*="locality" i]', visible: true },
-          { selector: 'input[name*="city" i]', visible: true },
-          { selector: 'input[autocomplete="address-level2"]', visible: true }
-        ]
-      },
-      {
-        key: 'state',
-        label: 'Gate · State',
-        kind: 'state',
-        candidates: [
-          { labelText: 'State', visible: true },
-          { selector: 'select[name*="administrative_area" i]', visible: true },
-          { selector: 'select[name*="state" i]', visible: true },
-          { selector: 'input[name*="state" i]', visible: true }
-        ]
-      },
-      {
-        key: 'zip',
-        label: 'Gate · ZIP Code',
-        kind: 'text',
-        candidates: [
-          { labelText: 'ZIP Code', visible: true },
-          { labelText: 'Zip', visible: true },
-          { labelText: 'Postal Code', visible: true },
-          { selector: 'input[name*="zip5" i], input[id*="zip5" i]', visible: true },
-          { selector: 'input[name*="zip" i]:not([name*="zip4" i])', visible: true },
-          { selector: 'input[name*="postal" i]', visible: true },
-          { selector: 'input[autocomplete="postal-code"]', visible: true }
-        ]
-      },
-      {
-        key: 'zip4',
-        label: 'Gate · ZIP+4',
-        kind: 'text',
-        candidates: [
-          { selector: 'input[name*="zip4" i], input[id*="zip4" i]', visible: true },
-          { labelText: 'ZIP+4', visible: true }
-        ]
-      }
-    ];
-
-    const GATE_NEXT_BUTTON_CANDIDATES = [
-      { selector: 'input[type="submit"][value*="Go To Next Step" i]:not([disabled])', visible: true },
-      { selector: 'input[type="submit"][value*="Next" i]:not([disabled])', visible: true },
-      { selector: 'input[type="submit"][value*="Continue" i]:not([disabled])', visible: true },
-      { selector: 'input[type="submit"][value*="Verify" i]:not([disabled])', visible: true },
-      { selector: 'input[type="submit"][value*="Find" i]:not([disabled])', visible: true },
-      { selector: 'input[type="submit"][value*="Lookup" i]:not([disabled])', visible: true },
-      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Go To Next Step', visible: true },
-      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Next', visible: true },
-      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Continue', visible: true },
-      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Verify', visible: true },
-      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Find', visible: true },
-      { selector: 'button[type="submit"]:not([disabled]):not([id*="search" i])', visible: true },
-      { selector: 'input[type="submit"]:not([disabled]):not([value="Search" i]):not([id*="search" i])', visible: true }
-    ];
-
-    // Wizard Next Page button candidates (explicitly NEVER matches Submit / Send!)
-    const WIZARD_NEXT_CANDIDATES = [
-      { selector: 'input[type="submit"][value*="Next Page" i]:not([disabled]), input[type="button"][value*="Next Page" i]:not([disabled])', visible: true },
-      { selector: 'input[type="submit"][value*="Next Step" i]:not([disabled]), input[type="button"][value*="Next Step" i]:not([disabled])', visible: true },
-      { selector: 'input[type="submit"][value*="Next" i]:not([disabled]), input[type="button"][value*="Next" i]:not([disabled])', visible: true },
-      { selector: 'input[type="submit"][value*="Continue" i]:not([disabled]), input[type="button"][value*="Continue" i]:not([disabled])', visible: true },
-      { selector: 'input[id*="wizard-next" i]:not([disabled]), button[id*="wizard-next" i]:not([disabled]), input[name*="wizard_next" i]:not([disabled])', visible: true },
-      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Next Page', visible: true },
-      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Next Step', visible: true },
-      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Next', visible: true },
-      { selector: 'button:not([disabled]), a[role="button"], [role="button"]', text: 'Continue', visible: true }
-    ];
-
-    const MAX_WIZARD_PAGES = 6;
+    const DATASET = window.CONGRESS_FORM_DATASET;
+    const MAX_WIZARD_PAGES = DATASET.maxWizardPages || 6;
+    const GATE_SUBMIT_MAX_FILLED = DATASET.gateSubmitMaxFilled || 5;
 
     // Generic selector for visible, user-fillable non-radio controls inside a contact form
     // (excludes hidden/submit/button/reset/image/search/radio/disabled/readonly/CAPTCHA/Select2-search)
@@ -1010,23 +944,70 @@
     const RADIO_CONTROL_SELECTOR = 'input[type="radio"]:not([disabled]):not([aria-hidden="true"])';
     const INVALID_CONTROL_SELECTOR = 'input:invalid:not([type="hidden"]):not([disabled]), select:invalid:not([disabled]), textarea:invalid:not([disabled])';
 
-    // Candidate scopes to isolate the actual contact <form> from header search / footer newsletter forms
-    const CONTACT_FORM_SCOPES = [
-      'form[id*="webform" i]',
-      'form[class*="webform" i]',
-      'form.wpcf7-form',
-      'form[id*="writeyourrep" i]',
-      'form[action*="writeyourrep" i]',
-      'form[id*="contact" i]',
-      'form[class*="contact" i]',
-      'form[action*="contact" i]',
-      'main form:not([role="search"]):not([id*="search" i]):not([class*="search" i]):not([action*="search" i])',
-      'form:not([role="search"]):not([id*="search" i]):not([class*="search" i]):not([action*="search" i]):not([id*="newsletter" i]):not([class*="newsletter" i])',
-      'main'
-    ];
+    // Steps 1, 2 & 3 of per-question pipeline:
+    //   1. Detect via `exists` (returns `{ exists, count }`)
+    //   2. If `count === 1`: check `is_filled` and return `{ spec, alreadyFilled }`.
+    //   3. If `count > 1`: paginate `index: 0..count-1` checking `is_filled`:
+    //      - If exactly 1 match is unfilled (others were already filled by earlier more-specific questions),
+    //        return that exact `{ ...scoped, index }`!
+    //      - If 0 matches are unfilled, return `{ spec: scoped, alreadyFilled: true }`.
+    //      - If >1 matches are still unfilled, treat as ambiguous and try the next candidate.
+    async function findUniqueCandidate(target, q, formScope, value, labelValue) {
+      const allowMultiple = q.kind === 'yesno';
+      let sawAmbiguous = false;
+      let ambiguousCount = 0;
+
+      for (const spec of q.candidates) {
+        if (abortRun) return { spec: null, alreadyFilled: false, ambiguous: false, count: 0 };
+        const scoped = formScope && !spec.within ? { within: formScope, ...spec } : spec;
+        const res = await frameAction(target, { action: 'exists', ...scoped }, 2500);
+        if (!res.ok || !res.exists) continue;
+
+        const count = typeof res.count === 'number' ? res.count : 1;
+        if (count === 1 || allowMultiple) {
+          const filled = allowMultiple
+            ? false
+            : await isFieldAlreadyFilled(target, scoped, q.kind, value, labelValue, { checked: q.checked });
+          return { spec: scoped, alreadyFilled: filled, ambiguous: false, count };
+        }
+
+        // count > 1: paginate via `index` to see if earlier specific questions already filled the other matches
+        if (count <= 6) {
+          const unfilledIndices = [];
+          for (let i = 0; i < count; i++) {
+            const idxSpec = { ...scoped, index: i };
+            const filled = await isFieldAlreadyFilled(target, idxSpec, q.kind, value, labelValue, { checked: q.checked });
+            if (!filled) unfilledIndices.push(i);
+          }
+          if (unfilledIndices.length === 1) {
+            return { spec: { ...scoped, index: unfilledIndices[0] }, alreadyFilled: false, ambiguous: false, count };
+          }
+          if (unfilledIndices.length === 0) {
+            return { spec: scoped, alreadyFilled: true, ambiguous: false, count };
+          }
+          sawAmbiguous = true;
+          ambiguousCount = unfilledIndices.length;
+        } else {
+          sawAmbiguous = true;
+          ambiguousCount = count;
+        }
+      }
+      return { spec: null, alreadyFilled: false, ambiguous: sawAmbiguous, count: ambiguousCount };
+    }
+
+    // Find the first existing button candidate (used for Next / Gate Submit buttons)
+    async function findFirstButton(target, candidates, formScope) {
+      for (const spec of candidates) {
+        if (abortRun) return null;
+        const scoped = formScope && !spec.within ? { within: formScope, ...spec } : spec;
+        const res = await frameAction(target, { action: 'exists', ...scoped }, 2500);
+        if (res.ok && res.exists) return scoped;
+      }
+      return null;
+    }
 
     async function detectContactFormScope(target) {
-      for (const scopeSel of CONTACT_FORM_SCOPES) {
+      for (const scopeSel of DATASET.formScopes) {
         if (abortRun) return undefined;
         const res = await frameAction(target, {
           action: 'exists',
@@ -1039,39 +1020,62 @@
       return undefined;
     }
 
-    // Generic boolean-only extra-field detector using existing `exists` + `index`:
-    // Returns { hasExtra: true, reason } iff there are more visible controls on the page than we filled,
-    // an unhandled radio group, a failed fill, or an HTML5 :invalid required control.
-    async function checkExtraOrUnfilledFields(target, formScope, { nonRadioFilled, radioGroupsFilled, failedCount }) {
+    // Step 3 of per-question pipeline: pre-fill `is_filled` check (write-only via `verify`)
+    // - text/textarea: `verify({ expected: '' })` -> matched === false means already filled
+    // - dropdown/state: `verify({ expected: value | labelValue })` -> matched === true means already set
+    // - checkbox: `verify({ checked: wantChecked })` -> matched === true means already in desired state
+    async function isFieldAlreadyFilled(target, spec, kind, value, labelValue, extra = {}) {
+      if (kind === 'text') {
+        const ver = await frameAction(target, { action: 'verify', ...spec, expected: '' }, 3000);
+        return Boolean(ver.ok && !ver.matched);
+      }
+      if (kind === 'dropdown' || kind === 'state') {
+        const v1 = await frameAction(target, { action: 'verify', ...spec, expected: value }, 3000);
+        if (v1.ok && v1.matched) return true;
+        if (labelValue && labelValue !== value) {
+          const v2 = await frameAction(target, { action: 'verify', ...spec, expected: labelValue }, 3000);
+          if (v2.ok && v2.matched) return true;
+        }
+        return false;
+      }
+      if (kind === 'checkbox') {
+        const want = extra.checked !== undefined ? Boolean(extra.checked) : value === 'true';
+        const ver = await frameAction(target, { action: 'verify', ...spec, checked: want }, 3000);
+        return Boolean(ver.ok && ver.matched);
+      }
+      return false;
+    }
+
+    // Single-call extra-field detector using `exists().count` + unhandled radio + `:invalid`:
+    async function checkExtraOrUnfilledFields(target, formScope, { nonRadioHandled, radioGroupsHandled, failedCount }) {
       if (failedCount > 0) {
         return { hasExtra: true, reason: `${failedCount} matched field(s) failed to fill/verify` };
       }
 
       const scopeArg = formScope ? { within: formScope } : {};
 
-      // 1. Count check: does a visible non-radio control exist at 0-based index === nonRadioFilled?
-      //    If yes, total visible controls >= nonRadioFilled + 1 > expected!
-      const moreNonRadio = await frameAction(target, {
+      // 1. Single-call visible non-radio count check
+      const totalNonRadio = await frameAction(target, {
         action: 'exists',
         ...scopeArg,
         selector: NON_RADIO_CONTROL_SELECTOR,
-        visible: true,
-        index: nonRadioFilled
+        visible: true
       }, 3000);
-      if (moreNonRadio.ok && moreNonRadio.exists) {
-        return { hasExtra: true, reason: `More than ${nonRadioFilled} visible form field(s) on this page` };
+      if (totalNonRadio.ok && totalNonRadio.count > nonRadioHandled) {
+        const diff = totalNonRadio.count - nonRadioHandled;
+        return { hasExtra: true, reason: `${diff} extra/unhandled visible field(s) (${nonRadioHandled}/${totalNonRadio.count} handled)` };
       }
 
-      // 2. Unhandled radio group check (when we didn't handle any radio group on this page)
-      if (radioGroupsFilled === 0) {
+      // 2. Unhandled radio group check
+      if (radioGroupsHandled === 0) {
         const extraRadio = await frameAction(target, {
           action: 'exists',
           ...scopeArg,
           selector: RADIO_CONTROL_SELECTOR,
           visible: true
         }, 2500);
-        if (extraRadio.ok && extraRadio.exists) {
-          return { hasExtra: true, reason: 'Unhandled radio button group detected on this page' };
+        if (extraRadio.ok && extraRadio.count > 0) {
+          return { hasExtra: true, reason: `Unhandled radio button group (${extraRadio.count} options) detected` };
         }
       }
 
@@ -1082,307 +1086,11 @@
         selector: INVALID_CONTROL_SELECTOR,
         visible: true
       }, 2500);
-      if (invalidCheck.ok && invalidCheck.exists) {
-        return { hasExtra: true, reason: 'Required (:invalid) field still unfilled' };
+      if (invalidCheck.ok && invalidCheck.count > 0) {
+        return { hasExtra: true, reason: `${invalidCheck.count} required (:invalid) field(s) still unfilled` };
       }
 
       return { hasExtra: false, reason: '' };
-    }
-
-    // Stage 2: Generic Logical Field Definitions (ordered multi-strategy cascade)
-    function buildFieldSpecs(profile) {
-      return [
-        {
-          key: 'prefix',
-          label: 'Prefix',
-          kind: 'dropdown',
-          value: profile.prefix,
-          labelValue: profile.prefix,
-          candidates: [
-            { labelText: 'Prefix', visible: true },
-            { labelText: 'Honorific', visible: true },
-            { labelText: 'Salutation', visible: true },
-            { labelText: 'Title', visible: true },
-            { selector: 'select[name*="prefix" i]', visible: true },
-            { selector: 'select[name*="honorific" i]', visible: true },
-            { selector: 'select[name*="salutation" i]', visible: true },
-            { selector: 'select[id*="prefix" i], select[id*="honorific" i]', visible: true },
-            { selector: '[role="combobox"][aria-label*="prefix" i]', visible: true }
-          ]
-        },
-        {
-          key: 'firstName',
-          label: 'First Name',
-          kind: 'text',
-          value: profile.firstName,
-          candidates: [
-            { labelText: 'First Name', visible: true },
-            { labelText: 'Given Name', visible: true },
-            { selector: 'input[name*="first_name" i]', visible: true },
-            { selector: 'input[name*="firstname" i]', visible: true },
-            { selector: 'input[name*="first" i]:not([type="hidden"])', visible: true },
-            { selector: 'input[autocomplete="given-name"]', visible: true }
-          ]
-        },
-        {
-          key: 'mi',
-          label: 'Middle Initial',
-          kind: 'text',
-          value: profile.mi,
-          candidates: [
-            { labelText: 'Middle Initial', visible: true },
-            { labelText: 'Middle Name', visible: true },
-            { labelText: 'MI', visible: true },
-            { selector: 'input[name*="middle" i]', visible: true },
-            { selector: 'input[name*="_mi" i], input[name="mi" i], input[id*="-mi-" i], input[id$="-mi" i]', visible: true },
-            { selector: 'input[autocomplete="additional-name"]', visible: true }
-          ]
-        },
-        {
-          key: 'lastName',
-          label: 'Last Name',
-          kind: 'text',
-          value: profile.lastName,
-          candidates: [
-            { labelText: 'Last Name', visible: true },
-            { labelText: 'Family Name', visible: true },
-            { labelText: 'Surname', visible: true },
-            { selector: 'input[name*="last_name" i]', visible: true },
-            { selector: 'input[name*="lastname" i]', visible: true },
-            { selector: 'input[name*="last" i]:not([type="hidden"])', visible: true },
-            { selector: 'input[autocomplete="family-name"]', visible: true }
-          ]
-        },
-        {
-          key: 'suffix',
-          label: 'Suffix',
-          kind: 'dropdown',
-          value: profile.suffix,
-          labelValue: profile.suffix,
-          candidates: [
-            { labelText: 'Suffix', visible: true },
-            { selector: 'select[name*="suffix" i]', visible: true },
-            { selector: 'select[id*="suffix" i]', visible: true },
-            { selector: 'input[name*="suffix" i]', visible: true }
-          ]
-        },
-        {
-          key: 'street',
-          label: 'Street Address',
-          kind: 'text',
-          value: profile.street,
-          candidates: [
-            { labelText: 'Street Address', visible: true },
-            { labelText: 'Address Line 1', visible: true },
-            { labelText: 'Address 1', visible: true },
-            { labelText: 'Street', visible: true },
-            { selector: 'input[name$="[address]" i]', visible: true },
-            { selector: 'input[name*="address_line1" i]', visible: true },
-            { selector: 'input[name*="address1" i]', visible: true },
-            { selector: 'input[name*="street" i]', visible: true },
-            { selector: 'input[autocomplete="street-address"]', visible: true },
-            { selector: 'input[autocomplete="address-line1"]', visible: true },
-            { labelText: 'Address', visible: true }
-          ]
-        },
-        {
-          key: 'address2',
-          label: 'Address 2',
-          kind: 'text',
-          value: profile.address2,
-          candidates: [
-            { labelText: 'Address 2', visible: true },
-            { labelText: 'Address Line 2', visible: true },
-            { labelText: 'Apt', visible: true },
-            { labelText: 'Suite', visible: true },
-            { selector: 'input[name*="address_line2" i]', visible: true },
-            { selector: 'input[name*="address2" i]', visible: true },
-            { selector: 'input[autocomplete="address-line2"]', visible: true }
-          ]
-        },
-        {
-          key: 'city',
-          label: 'City',
-          kind: 'text',
-          value: profile.city,
-          candidates: [
-            { labelText: 'City', visible: true },
-            { selector: 'input[name*="locality" i]', visible: true },
-            { selector: 'input[name*="city" i]', visible: true },
-            { selector: 'input[autocomplete="address-level2"]', visible: true }
-          ]
-        },
-        {
-          key: 'state',
-          label: 'State',
-          kind: 'state',
-          value: profile.stateCode,
-          labelValue: profile.stateName,
-          candidates: [
-            { labelText: 'State', visible: true },
-            { selector: 'select[name*="administrative_area" i]', visible: true },
-            { selector: 'select[name*="state" i]', visible: true },
-            { selector: 'select[id*="state" i]', visible: true },
-            { selector: 'input[name*="state" i]', visible: true },
-            { selector: '[role="combobox"][aria-label*="state" i]', visible: true }
-          ]
-        },
-        {
-          key: 'zip',
-          label: 'ZIP Code',
-          kind: 'text',
-          value: profile.zip,
-          candidates: [
-            { labelText: 'ZIP Code', visible: true },
-            { labelText: 'Zip', visible: true },
-            { labelText: 'Postal Code', visible: true },
-            { selector: 'input[name*="zip5" i], input[id*="zip5" i]', visible: true },
-            { selector: 'input[name*="zip" i]:not([name*="zip4" i])', visible: true },
-            { selector: 'input[name*="postal" i]', visible: true },
-            { selector: 'input[autocomplete="postal-code"]', visible: true }
-          ]
-        },
-        {
-          key: 'zip4',
-          label: 'ZIP+4',
-          kind: 'text',
-          value: profile.zip4,
-          candidates: [
-            { selector: 'input[name*="zip4" i], input[id*="zip4" i]', visible: true },
-            { labelText: 'ZIP+4', visible: true },
-            { labelText: '+4', visible: true }
-          ]
-        },
-        {
-          key: 'email',
-          label: 'Email',
-          kind: 'text',
-          value: profile.email,
-          candidates: [
-            { labelText: 'Email Address', visible: true },
-            { labelText: 'E-mail', visible: true },
-            { labelText: 'Email', visible: true },
-            { selector: 'input[type="email"]:not([name*="confirm" i])', visible: true },
-            { selector: 'input[name*="email" i]:not([name*="confirm" i])', visible: true },
-            { selector: 'input[autocomplete="email"]', visible: true }
-          ]
-        },
-        {
-          key: 'confirmEmail',
-          label: 'Confirm Email',
-          kind: 'text',
-          value: profile.email,
-          candidates: [
-            { labelText: 'Confirm Email', visible: true },
-            { labelText: 'Verify Email', visible: true },
-            { labelText: 'Re-enter Email', visible: true },
-            { selector: 'input[name*="confirm" i][name*="email" i]', visible: true },
-            { selector: 'input[id*="confirm" i][id*="email" i]', visible: true }
-          ]
-        },
-        {
-          key: 'phoneType',
-          label: 'Phone Type',
-          kind: 'dropdown',
-          value: profile.phoneType,
-          labelValue: profile.phoneType,
-          candidates: [
-            { labelText: 'Phone Type', visible: true },
-            { labelText: 'Telephone Type', visible: true },
-            { selector: 'select[name*="phone_type" i], select[name*="phonetype" i]', visible: true },
-            { selector: 'select[id*="phone-type" i], select[id*="phone_type" i]', visible: true }
-          ]
-        },
-        {
-          key: 'phone',
-          label: 'Phone',
-          kind: 'text',
-          value: profile.phone,
-          candidates: [
-            { labelText: 'Phone Number', visible: true },
-            { labelText: 'Telephone', visible: true },
-            { labelText: 'Phone', visible: true },
-            { selector: 'input[type="tel"]', visible: true },
-            { selector: 'input[name*="phone" i]:not([name*="type" i])', visible: true },
-            { selector: 'input[autocomplete="tel"]', visible: true }
-          ]
-        },
-        {
-          key: 'topic',
-          label: 'Issue / Topic',
-          kind: 'topic',
-          value: profile.topic || 'Other',
-          labelValue: profile.topic || 'Other',
-          fallbacks: ['Other', 'General', 'Government', 'Technology', 'Constituent Services'],
-          candidates: [
-            { labelText: 'Issue', visible: true },
-            { labelText: 'Topic', visible: true },
-            { labelText: 'Subject Area', visible: true },
-            { labelText: 'Select a Topic', visible: true },
-            { selector: 'select[name*="issue" i]', visible: true },
-            { selector: 'select[name*="topic" i]', visible: true },
-            { selector: 'select[id*="issue" i]', visible: true },
-            { selector: 'select[id*="topic" i]', visible: true }
-          ]
-        },
-        {
-          key: 'wantResponse',
-          label: 'Would You Like a Response?',
-          kind: 'yesno',
-          value: profile.wantResponse || 'No',
-          labelValue: profile.wantResponse || 'No',
-          candidates: [
-            { labelText: 'Would you like a response', visible: true },
-            { labelText: 'would like a response', visible: true },
-            { labelText: 'Request a response', visible: true },
-            { labelText: 'Require a response', visible: true },
-            { labelText: 'Response requested', visible: true },
-            { selector: 'select[name*="response" i], select[id*="response" i]', visible: true },
-            { selector: 'input[type="radio"][name*="response" i], input[type="radio"][name*="reply" i]', visible: true },
-            { selector: 'input[type="checkbox"][name*="response" i], input[type="checkbox"][id*="response" i]', visible: true }
-          ]
-        },
-        {
-          key: 'newsletter',
-          label: 'Newsletter / Updates',
-          kind: 'checkbox',
-          value: 'false',
-          checked: false,
-          candidates: [
-            { labelText: 'Newsletter', visible: true },
-            { labelText: 'Subscribe to updates', visible: true },
-            { selector: 'input[type="checkbox"][name*="newsletter" i], input[type="checkbox"][name*="subscribe" i]', visible: true }
-          ]
-        },
-        {
-          key: 'subject',
-          label: 'Subject',
-          kind: 'text',
-          value: profile.subject,
-          candidates: [
-            { labelText: 'Subject', visible: true },
-            { labelText: 'Message Subject', visible: true },
-            { selector: 'input[name*="subject" i]', visible: true },
-            { selector: 'input[id*="subject" i]', visible: true }
-          ]
-        },
-        {
-          key: 'message',
-          label: 'Message',
-          kind: 'text',
-          value: profile.message,
-          candidates: [
-            { selector: 'textarea[name*="message" i]:not([name*="captcha" i])', visible: true },
-            { selector: 'textarea[name*="comment" i]:not([name*="captcha" i])', visible: true },
-            { selector: 'textarea[name*="body" i]:not([name*="captcha" i])', visible: true },
-            { labelText: 'Text of Message', visible: true },
-            { labelText: 'Your Message', visible: true },
-            { labelText: 'Comments', visible: true },
-            { selector: 'textarea:not([name*="captcha" i]):not([id*="captcha" i])', visible: true },
-            { labelText: 'Message', visible: true }
-          ]
-        }
-      ];
     }
 
     // Fill a single matched element (handles text, dropdown, state, topic, yes/no, checkbox, and combobox fallback)
@@ -1560,45 +1268,8 @@
       return { ok: false, error: 'verify mismatch' };
     }
 
-    async function hasContactFormFields(target, formScope) {
-      const scopeArg = formScope ? { within: formScope } : {};
-      // Fast single-round-trip CSS probe first (critical during Page 1 -> Page 2 navigation polling)
-      const fastFirst = await frameAction(target, {
-        action: 'exists',
-        ...scopeArg,
-        selector: '#edit-honorific-2, #edit-first-name-2, input[name*="first_name" i], input[name*="firstname" i]',
-        visible: true
-      }, 2500);
-      if (fastFirst.ok && fastFirst.exists) {
-        return { hasFirst: true, hasEmail: false, hasMsg: false };
-      }
-      const fastEmailMsg = await frameAction(target, {
-        action: 'exists',
-        ...scopeArg,
-        selector: 'input[type="email"], input[name*="email" i], textarea[name*="message" i], textarea[name*="comment" i]',
-        visible: true
-      }, 2500);
-      if (fastEmailMsg.ok && fastEmailMsg.exists) {
-        return { hasFirst: false, hasEmail: true, hasMsg: true };
-      }
-
-      const firstCandidates = [{ labelText: 'First Name', visible: true }];
-      const emailCandidates = [{ labelText: 'Email', visible: true }];
-      const msgCandidates = [{ labelText: 'Message', visible: true }];
-      const hasFirst = Boolean(await findFirstCandidate(target, firstCandidates, formScope));
-      const hasEmail = Boolean(await findFirstCandidate(target, emailCandidates, formScope));
-      const hasMsg = Boolean(await findFirstCandidate(target, msgCandidates, formScope));
-      return { hasFirst, hasEmail, hasMsg };
-    }
-
     async function dismissWelcomeOverlay(target) {
-      const closeCandidates = [
-        { selector: 'button[aria-label="Close"], button[aria-label="Close modal" i]', visible: true },
-        { selector: '[role="dialog"] button[aria-label*="close" i], [role="dialog"] [class*="close" i]', visible: true },
-        { selector: '[class*="modal" i] button[aria-label*="close" i], [class*="popup" i] button[aria-label*="close" i]', visible: true },
-        { selector: '[class*="welcome" i] button, [id*="welcome" i] button', text: 'Close', visible: true }
-      ];
-      for (const spec of closeCandidates) {
+      for (const spec of DATASET.overlayCloseSelectors) {
         const ex = await frameAction(target, { action: 'exists', ...spec }, 2000);
         if (ex.ok && ex.exists) {
           await frameAction(target, { action: 'click', ...spec }, 3000);
@@ -1639,46 +1310,102 @@
       return { ok: false, aborted: true };
     }
 
-    async function runFieldPass(target, profile, delay, alreadyFilledKeys, formScope, passLabel) {
-      const specs = buildFieldSpecs(profile);
+    // Unified 4-step per-question pipeline run across the entire ordered dataset on every page:
+    //   1. Detect (`exists`)  2. Ambiguity guard (`count > 1` -> skip)
+    //   3. Pre-fill `is_filled` check (`verify`)  4. Write + verify
+    async function runDatasetPagePass(target, profile, delay, formScope, pageNum) {
+      const pageLabel = `Page ${pageNum}`;
+      const scopeArg = formScope ? { within: formScope } : {};
+      const cityOrZipCheck = await frameAction(target, {
+        action: 'exists',
+        ...scopeArg,
+        selector: 'input[name*="city" i], input[name*="locality" i], input[name*="zip" i], input[name*="postal" i]',
+        visible: true
+      }, 2500);
+      const isSingleFieldGate = Boolean(cityOrZipCheck.ok && !cityOrZipCheck.exists);
+
       let filledCount = 0;
-      let nonRadioFilled = 0;
-      let radioGroupsFilled = 0;
+      let alreadyFilledCount = 0;
+      let nonRadioHandled = 0;
+      let radioGroupsHandled = 0;
       let failedCount = 0;
       let anchorSpec = null;
+      let messageFilledOnPage = false;
+      let ranAutocompleteGate = false;
 
-      for (const field of specs) {
+      for (const q of DATASET.questions) {
         if (abortRun) break;
-        if (alreadyFilledKeys.has(field.key)) continue;
-        if (!field.value) continue;
 
-        const matchedSpec = await findFirstCandidate(target, field.candidates, formScope);
-        if (!matchedSpec) {
-          if (passLabel === 'Page 1') {
-            addStepLog(field.label, field.value, 'skipped', 'Not on this page (skipped)');
+        const value = q.kind === 'checkbox'
+          ? String(Boolean(q.checked))
+          : (q.profileKey ? profile[q.profileKey] : '');
+        const labelValue = q.labelProfileKey ? profile[q.labelProfileKey] : value;
+        if (q.kind !== 'checkbox' && !value) continue;
+
+        // Steps 1, 2 & 3: Detect + ambiguity/pagination guard + pre-fill `is_filled` check
+        const match = await findUniqueCandidate(target, q, formScope, value, labelValue);
+        if (!match.spec) {
+          if (match.ambiguous) {
+            addStepLog(q.label, value, 'warn', `Ambiguous selector (${match.count} unfilled matches) — skipped`);
           }
           continue;
         }
 
-        const li = addStepLog(field.label, field.value, 'running', 'Filling…');
-        statusEl.textContent = `${passLabel}: filling ${field.label}…`;
+        const matchedSpec = match.spec;
+
+        if (match.alreadyFilled) {
+          alreadyFilledCount++;
+          nonRadioHandled++;
+          if (q.key === 'message') messageFilledOnPage = true;
+          addStepLog(q.label, value, 'skipped', 'Already filled (skipped)');
+          continue;
+        }
+
+        // Special case: single-field Google Places address autocomplete gate (e.g. Indigov Step 1)
+        if (q.autocomplete && isSingleFieldGate) {
+          const fullAddr = [profile.street, profile.city, profile.stateCode, profile.zip].filter(Boolean).join(', ');
+          const li = addStepLog(q.label, fullAddr, 'running', 'Typing full address for autocomplete…');
+          statusEl.textContent = `${pageLabel}: autocomplete ${q.label}…`;
+          await frameAction(target, { action: 'scroll', ...matchedSpec, block: 'center' }, 4000);
+          await frameAction(target, { action: 'fill', ...matchedSpec, value: fullAddr, delay }, 20000);
+          const pacWait = await frameAction(target, { action: 'waitFor', selector: '.pac-item', visible: true, timeoutMs: 4000 }, 5000);
+          if (pacWait.ok && pacWait.found) {
+            await frameAction(target, { action: 'pressKey', ...matchedSpec, key: 'ArrowDown' }, 2000);
+            await sleep(250);
+            await frameAction(target, { action: 'pressKey', ...matchedSpec, key: 'Enter', noSubmit: true }, 2000);
+            await sleep(900);
+            filledCount++;
+            nonRadioHandled++;
+            if (!anchorSpec) anchorSpec = matchedSpec;
+            ranAutocompleteGate = true;
+            updateStepLog(li, 'done', 'Filled & selected autocomplete ✓');
+          } else {
+            failedCount++;
+            updateStepLog(li, 'warn', 'No autocomplete suggestions appeared');
+          }
+          break; // Re-evaluate revealed fields / Next button after autocomplete expansion
+        }
+
+        // Step 4: Write + verify
+        const li = addStepLog(q.label, value, 'running', 'Filling…');
+        statusEl.textContent = `${pageLabel}: filling ${q.label}…`;
 
         const res = await fillMatchedField(
           target,
           matchedSpec,
-          field.kind,
-          field.value,
-          field.labelValue,
+          q.kind,
+          value,
+          labelValue,
           delay,
-          { fallbacks: field.fallbacks, checked: field.checked, key: field.key, city: profile.city }
+          { fallbacks: q.fallbacks, checked: q.checked, key: q.key, city: profile.city }
         );
 
         if (res.ok) {
           filledCount++;
-          if (res.method === 'radio') radioGroupsFilled++;
-          else nonRadioFilled++;
+          if (res.method === 'radio') radioGroupsHandled++;
+          else nonRadioHandled++;
           if (!anchorSpec) anchorSpec = matchedSpec;
-          alreadyFilledKeys.add(field.key);
+          if (q.key === 'message') messageFilledOnPage = true;
           updateStepLog(li, 'done', `Filled & verified ✓ (${res.method})`);
         } else {
           failedCount++;
@@ -1688,7 +1415,16 @@
         await humanPause(getFieldPauseMs(delay), 250);
       }
 
-      return { filledCount, nonRadioFilled, radioGroupsFilled, failedCount, anchorSpec };
+      return {
+        filledCount,
+        alreadyFilledCount,
+        nonRadioHandled,
+        radioGroupsHandled,
+        failedCount,
+        anchorSpec,
+        messageFilledOnPage,
+        ranAutocompleteGate
+      };
     }
 
     async function openManualHandoff(target, title, message, continueLabel = 'Done') {
@@ -1725,12 +1461,12 @@
       isRunning = true;
       abortRun = false;
       runBtn.disabled = true;
+      testMyRepGoBtn.disabled = true;
       stopBtn.disabled = false;
       clearStepLog();
 
       const profile = readProfile();
       const delay = Number(speedSelect.value);
-      const filledKeys = new Set();
       let totalFilled = 0;
 
       try {
@@ -1751,200 +1487,94 @@
         // Dismiss optional welcome/cookie overlay if blocking the form
         await dismissWelcomeOverlay(target);
 
-        // Stage 1: Optional Address Lookup Gate
-        addStepLog('Stage 1 · Address Lookup Gate', 'Auto-detect & advance if present', 'stage', 'Checking page type…');
-        const gateScope = await detectContactFormScope(target);
-        const contactPresence = await hasContactFormFields(target, gateScope);
-        const gateStreet = await findFirstCandidate(target, ADDRESS_GATE_FIELDS[0].candidates, gateScope);
-        const gateZip = await findFirstCandidate(target, ADDRESS_GATE_FIELDS[3].candidates, gateScope);
-        const gateBtn = await findFirstCandidate(target, GATE_NEXT_BUTTON_CANDIDATES, gateScope);
-
-        const isAddressGate = Boolean((gateStreet || gateZip) && gateBtn && !contactPresence.hasFirst && !contactPresence.hasEmail);
-        const isAutocompleteGate = Boolean(!isAddressGate && gateStreet && !contactPresence.hasFirst && !contactPresence.hasEmail);
-        let cumulativeNonRadio = 0;
-        let cumulativeRadioGroups = 0;
-
-        if (isAutocompleteGate) {
-          const gateLog = addStepLog('Autocomplete Address Gate', 'Filling Google Places district lookup', 'running', 'Stage 1 active…');
-          const fullAddr = [profile.street, profile.city, profile.stateCode, profile.zip].filter(Boolean).join(', ');
-          const fLi = addStepLog('Gate · Address Lookup', fullAddr, 'running', 'Typing full address…');
-          await frameAction(target, { action: 'scroll', ...gateStreet, block: 'center' }, 4000);
-          await frameAction(target, { action: 'fill', ...gateStreet, value: fullAddr, delay }, 20000);
-          const pacWait = await frameAction(target, { action: 'waitFor', selector: '.pac-item', visible: true, timeoutMs: 4000 }, 5000);
-          if (pacWait.ok && pacWait.found) {
-            await frameAction(target, { action: 'pressKey', ...gateStreet, key: 'ArrowDown' }, 2000);
-            await sleep(250);
-            await frameAction(target, { action: 'pressKey', ...gateStreet, key: 'Enter', noSubmit: true }, 2000);
-            updateStepLog(fLi, 'done', 'Selected autocomplete suggestion ✓');
-          } else {
-            updateStepLog(fLi, 'warn', 'No autocomplete suggestions appeared');
-          }
-
-          await sleep(700);
-          // Some platforms (e.g. Indigov) expand pre-filled address fields + a Next button after autocomplete selection
-          const postScope = await detectContactFormScope(target);
-          const postNextBtn = await findFirstCandidate(target, GATE_NEXT_BUTTON_CANDIDATES, postScope);
-          if (postNextBtn) {
-            const nextLi = addStepLog('Gate · Advance', 'Click revealed Next button', 'running', 'Validating district…');
-            await frameAction(target, { action: 'scroll', ...postNextBtn, block: 'center' }, 4000);
-            await frameAction(target, { action: 'click', ...postNextBtn }, 8000);
-            updateStepLog(nextLi, 'done', 'Clicked Next ✓');
-          }
-
-          let advanced = false;
-          const gateDeadline = Date.now() + 14000;
-          while (Date.now() < gateDeadline && !abortRun) {
-            await sleep(600);
-            const nextScope = await detectContactFormScope(target);
-            const check = await hasContactFormFields(target, nextScope);
-            if (check.hasFirst || check.hasEmail || check.hasMsg) {
-              advanced = true;
-              break;
-            }
-          }
-          if (advanced) {
-            // If validated address fields stay visible (progressive-disclosure accordion), mark them pre-filled
-            const nextScope = await detectContactFormScope(target);
-            for (const preKey of ['street', 'city', 'state', 'zip']) {
-              const gf = ADDRESS_GATE_FIELDS.find(x => x.key === preKey);
-              if (gf && await findFirstCandidate(target, gf.candidates, nextScope)) {
-                filledKeys.add(preKey);
-                cumulativeNonRadio++;
-              }
-            }
-            updateStepLog(gateLog, 'done', 'District validated — contact form revealed ✓');
-            await humanPause(900, 250);
-          } else {
-            updateStepLog(gateLog, 'warn', 'Did not reveal form — handing off to manualStep');
-            const handoff = await openManualHandoff(
-              target,
-              'Complete Address Lookup',
-              'Please select your address from the dropdown to validate your district, then click Done.',
-              'Done'
-            );
-            if (!handoff.ok || abortRun) return;
-          }
-        } else if (isAddressGate) {
-          const gateLog = addStepLog('Address Gate Detected', 'Filling address lookup fields', 'running', 'Stage 1 active…');
-          statusEl.textContent = 'Stage 1: Address lookup gate detected — filling…';
-
-          for (const gf of ADDRESS_GATE_FIELDS) {
-            if (abortRun) break;
-            const val = gf.key === 'state' ? profile.stateCode : profile[gf.key];
-            const lblVal = gf.key === 'state' ? profile.stateName : val;
-            if (!val) continue;
-            const spec = await findFirstCandidate(target, gf.candidates, gateScope);
-            if (!spec) continue;
-            const fLi = addStepLog(gf.label, val, 'running', 'Filling…');
-            const res = await fillMatchedField(target, spec, gf.kind, val, lblVal, delay, { key: gf.key, city: profile.city });
-            if (res.ok) {
-              updateStepLog(fLi, 'done', `Filled & verified ✓ (${res.method})`);
-            } else {
-              updateStepLog(fLi, 'warn', `Needs manual input (${res.error || 'failed'})`);
-            }
-            await humanPause(getFieldPauseMs(delay), 200);
-          }
-
-          if (abortRun) return;
-
-          // Respectful pause before submitting the address lookup gate
-          await humanPause(850, 300);
-
-          // Click the gate Next / Verify button
-          const clickLi = addStepLog('Gate · Advance', 'Click Lookup / Next button', 'running', 'Submitting address lookup…');
-          await frameAction(target, { action: 'scroll', ...gateBtn, block: 'center' }, 4000);
-          const clickRes = await frameAction(target, { action: 'click', ...gateBtn }, 10000);
-
-          let advanced = false;
-          if (clickRes.ok) {
-            updateStepLog(clickLi, 'running', 'Waiting for contact form to load…');
-            await sleep(1500);
-            const gateDeadline = Date.now() + 16000;
-            while (Date.now() < gateDeadline && !abortRun) {
-              await sleep(600);
-              const refreshed = await discoverActiveFrame(3000);
-              if (refreshed) target = refreshed;
-              const nextScope = await detectContactFormScope(target);
-              const check = await hasContactFormFields(target, nextScope);
-              if (check.hasFirst || check.hasEmail || check.hasMsg) {
-                advanced = true;
-                break;
-              }
-            }
-          }
-
-          if (abortRun) return;
-
-          if (advanced) {
-            updateStepLog(clickLi, 'done', 'Advanced to contact form ✓');
-            updateStepLog(gateLog, 'done', 'Address gate completed ✓');
-            await humanPause(1200, 300);
-          } else {
-            updateStepLog(clickLi, 'warn', 'Did not advance within 16s — handing off to manualStep');
-            updateStepLog(gateLog, 'warn', 'Manual address lookup required');
-            const handoff = await openManualHandoff(
-              target,
-              'Complete Address Lookup',
-              'Please complete the address lookup to load the contact form, then click Done.',
-              'Done'
-            );
-            if (!handoff.ok || abortRun) return;
-            const refreshed = await discoverActiveFrame(8000);
-            if (refreshed) target = refreshed;
-          }
-        } else {
-          addStepLog('Address Gate Check', 'Contact form already visible', 'skipped', 'No address gate (skipped)');
-        }
-
-        if (abortRun) return;
-
-        // Stage 2 & 3: Bounded Multi-Page Wizard Loop (handles 1-page to N-page wizards, never auto-submits)
+        // Unified Dataset-Driven Multi-Page Loop (handles gates, 1-page forms, accordions & N-page wizards)
+        // Never auto-submits final forms: only clicks safe Next/Continue buttons, or fallback Submit
+        // strictly when totalFilled < GATE_SUBMIT_MAX_FILLED (5) and Message has not been filled.
         let pagesVisited = 0;
         let manualHandoffNeeded = false;
+        let messageFilled = false;
 
         for (let pageNum = 1; pageNum <= MAX_WIZARD_PAGES; pageNum++) {
           if (abortRun) return;
           pagesVisited = pageNum;
           const pageLabel = `Page ${pageNum}`;
 
-          addStepLog(`Stage 2 · ${pageLabel} Field Filling`, 'Multi-strategy labelText + CSS cascade', 'stage', `${pageLabel}…`);
+          addStepLog(
+            `${pageLabel} · Dataset Pass`,
+            `${DATASET.questions.length} ordered questions (detect → ambiguity → is_filled → fill)`,
+            'stage',
+            `${pageLabel} of ≤${MAX_WIZARD_PAGES}…`
+          );
           progressText.textContent = `${pageLabel} · Filling`;
 
           const formScope = await detectContactFormScope(target);
-          const pass = await runFieldPass(target, profile, delay, filledKeys, formScope, pageLabel);
+          const preCountRes = await frameAction(target, {
+            action: 'exists',
+            ...(formScope ? { within: formScope } : {}),
+            selector: NON_RADIO_CONTROL_SELECTOR,
+            visible: true
+          }, 2500);
+          const prevControlCount = preCountRes.ok ? preCountRes.count : 0;
+
+          const pass = await runDatasetPagePass(target, profile, delay, formScope, pageNum);
           totalFilled += pass.filledCount;
-          progressText.textContent = `${totalFilled} fields filled (${pageLabel})`;
+          if (pass.messageFilledOnPage) messageFilled = true;
+          progressText.textContent = `${pageLabel} · ${totalFilled} filled`;
 
           if (abortRun) return;
 
-          // Generic extra-field / unfilled-field check (strictly boolean via `exists` + `index`)
-          const extraLi = addStepLog(
-            `${pageLabel} · Extra Field Check`,
-            formScope ? `within: ${formScope}` : 'frame-wide form controls',
-            'running',
-            'Counting visible controls…'
-          );
-          const extraCheck = await checkExtraOrUnfilledFields(target, formScope, {
-            nonRadioFilled: cumulativeNonRadio + pass.nonRadioFilled,
-            radioGroupsFilled: cumulativeRadioGroups + pass.radioGroupsFilled,
-            failedCount: pass.failedCount
-          });
-          if (extraCheck.hasExtra) {
-            updateStepLog(extraLi, 'warn', extraCheck.reason);
-          } else {
-            updateStepLog(extraLi, 'done', `No extra/unfilled fields (${pass.filledCount} filled) ✓`);
+          // Single-call extra-field / unfilled-field check via `exists().count`
+          // (Skip right after a single-field autocomplete expansion that is about to click its revealed Next button)
+          let extraCheck = { hasExtra: false, reason: '' };
+          if (!pass.ranAutocompleteGate) {
+            const extraLi = addStepLog(
+              `${pageLabel} · Extra Field Check`,
+              formScope ? `within: ${formScope}` : 'frame-wide form controls',
+              'running',
+              'Counting visible controls…'
+            );
+            extraCheck = await checkExtraOrUnfilledFields(target, formScope, {
+              nonRadioHandled: pass.nonRadioHandled,
+              radioGroupsHandled: pass.radioGroupsHandled,
+              failedCount: pass.failedCount
+            });
+            if (extraCheck.hasExtra) {
+              updateStepLog(extraLi, 'warn', extraCheck.reason);
+            } else {
+              const summary = pass.alreadyFilledCount > 0
+                ? `${pass.filledCount} filled, ${pass.alreadyFilledCount} pre-filled`
+                : `${pass.filledCount} filled`;
+              updateStepLog(extraLi, 'done', `No extra/unfilled fields (${summary}) ✓`);
+            }
           }
 
           // CAPTCHA check on current page
           const cap = await runCaptchaCheck(target, `${pageLabel} · CAPTCHA Check`);
           if (cap.aborted || abortRun) return;
 
-          // Check for safe multi-page wizard "Next Page" / "Continue" button (never matches Submit/Send)
-          const wizNext = (await findFirstCandidate(target, WIZARD_NEXT_CANDIDATES, formScope))
-            || (formScope ? await findFirstCandidate(target, WIZARD_NEXT_CANDIDATES) : null);
+          // Re-detect scope in case autocomplete expanded the form DOM
+          const navScope = pass.ranAutocompleteGate ? await detectContactFormScope(target) : formScope;
 
-          if (!wizNext) {
-            addStepLog(`${pageLabel} · Wizard Check`, 'Final form page reached', 'done', 'No Next Page button ✓');
+          // Look for safe Next/Continue button first;
+          // allow fallback gate Submit ONLY if < 5 fields filled & no message yet;
+          // allow landing-page "Email Me" / "Send an Email" link ONLY if 0 fields filled so far.
+          let nextBtn = (await findFirstButton(target, DATASET.nextButtons, navScope))
+            || (navScope ? await findFirstButton(target, DATASET.nextButtons) : null);
+          let usedGateSubmit = false;
+          let usedLandingLink = false;
+
+          if (!nextBtn && totalFilled < GATE_SUBMIT_MAX_FILLED && !messageFilled) {
+            nextBtn = await findFirstButton(target, DATASET.gateSubmitButtons, navScope);
+            if (nextBtn) usedGateSubmit = true;
+          }
+
+          if (!nextBtn && totalFilled === 0 && Array.isArray(DATASET.landingButtons)) {
+            nextBtn = await findFirstButton(target, DATASET.landingButtons);
+            if (nextBtn) usedLandingLink = true;
+          }
+
+          if (!nextBtn) {
+            addStepLog(`${pageLabel} · Wizard Check`, 'Final form page reached (never auto-submitting)', 'done', 'Stopped before Submit ✓');
             if (extraCheck.hasExtra || (pageNum === 1 && totalFilled < 2)) {
               manualHandoffNeeded = true;
               const reasonText = extraCheck.hasExtra
@@ -1972,7 +1602,7 @@
             const handoff = await openManualHandoff(
               target,
               'More Pages Than Expected',
-              `Completed ${MAX_WIZARD_PAGES} wizard pages (${totalFilled} fields filled), but another Next button is still present. Please finish remaining pages (do not submit fake test data), then click Done.`,
+              `Completed ${MAX_WIZARD_PAGES} pages (${totalFilled} fields filled), but another Next button is still present. Please finish remaining pages (do not submit fake test data), then click Done.`,
               'Done'
             );
             if (handoff.ok) {
@@ -1982,8 +1612,9 @@
             break;
           }
 
-          // On intermediate pages, only pause for manualStep if extra/unfilled fields exist on this page
-          if (extraCheck.hasExtra) {
+          // On intermediate pages, pause for manualStep only if extra/unfilled fields exist
+          // (skip on landing-page "Send an Email" / "Email Me" navigation where no form is shown yet)
+          if (extraCheck.hasExtra && !usedLandingLink) {
             const preNextHandoff = await openManualHandoff(
               target,
               `${pageLabel} · Complete Extra Fields`,
@@ -1993,16 +1624,21 @@
             if (!preNextHandoff.ok || abortRun) return;
           }
 
-          // Advance to next wizard page
-          const wizLi = addStepLog(`${pageLabel} · Wizard Next`, 'Advancing to next form page (not final submit)', 'running', 'Clicking Next…');
-          statusEl.textContent = `${pageLabel}: clicking wizard Next…`;
+          // Advance to next page
+          const advanceLabel = usedLandingLink
+            ? 'Opening contact form from /contact landing page'
+            : usedGateSubmit
+              ? `Gate Submit (${totalFilled} < ${GATE_SUBMIT_MAX_FILLED} fields filled)`
+              : 'Advancing to next form page (not final submit)';
+          const wizLi = addStepLog(`${pageLabel} · Next Page`, advanceLabel, 'running', 'Clicking Next…');
+          statusEl.textContent = `${pageLabel}: advancing to Page ${pageNum + 1}…`;
 
           await humanPause(700, 250);
-          await frameAction(target, { action: 'scroll', ...wizNext, block: 'center' }, 4000);
-          const clickRes = await frameAction(target, { action: 'click', ...wizNext }, 10000);
+          await frameAction(target, { action: 'scroll', ...nextBtn, block: 'center' }, 4000);
+          const clickRes = await frameAction(target, { action: 'click', ...nextBtn }, 10000);
 
           if (!clickRes.ok) {
-            updateStepLog(wizLi, 'warn', clickRes.error || 'Could not click Next Page');
+            updateStepLog(wizLi, 'warn', clickRes.error || 'Could not click Next');
             manualHandoffNeeded = true;
             await openManualHandoff(
               target,
@@ -2017,51 +1653,53 @@
           await sleep(1500);
 
           let wizAdvanced = false;
-          let accordionMode = false;
           let bouncedToGate = false;
-          const nextDeadline = Date.now() + 14000;
+          const nextDeadline = Date.now() + 16000;
           while (Date.now() < nextDeadline && !abortRun) {
             await sleep(600);
             const refreshed = await discoverActiveFrame(3000);
             if (refreshed) target = refreshed;
 
-            // Check for bounce back to address gate
-            const gateBounce = await frameAction(target, {
-              action: 'exists',
-              selector: '#edit-address-lookup-address-line1, input[name*="address_lookup" i]',
-              visible: true
-            }, 2500);
-            if (gateBounce.ok && gateBounce.exists) {
-              bouncedToGate = true;
-              break;
-            }
-
-            // Generic transition check 1: did the anchor field filled on this page disappear?
-            if (pass.anchorSpec) {
-              const anchorStill = await frameAction(target, { action: 'exists', ...pass.anchorSpec }, 2500);
-              if (anchorStill.ok && !anchorStill.exists) {
-                wizAdvanced = true;
-                accordionMode = false;
+            // Check for session-cookie bounce back to address gate (only after Page 1)
+            if (pageNum >= 2) {
+              const gateBounce = await frameAction(target, {
+                action: 'exists',
+                selector: '#edit-address-lookup-address-line1, input[name*="address_lookup" i]',
+                visible: true
+              }, 2500);
+              if (gateBounce.ok && gateBounce.exists) {
+                bouncedToGate = true;
                 break;
               }
             }
 
-            // Generic transition check 2: did the clicked Next button disappear/disable (e.g. accordion or final page)?
-            const nextStill = await frameAction(target, { action: 'exists', ...wizNext }, 2500);
+            // Transition check 1: did the anchor field filled on this page disappear?
+            if (pass.anchorSpec) {
+              const anchorStill = await frameAction(target, { action: 'exists', ...pass.anchorSpec }, 2500);
+              if (anchorStill.ok && !anchorStill.exists) {
+                wizAdvanced = true;
+                break;
+              }
+            }
+
+            // Transition check 2: did the clicked Next button disappear/disable (e.g. Indigov accordion)?
+            const nextStill = await frameAction(target, { action: 'exists', ...nextBtn }, 2500);
             if (nextStill.ok && !nextStill.exists) {
               wizAdvanced = true;
-              accordionMode = true;
               break;
             }
-          }
 
-          if (wizAdvanced) {
-            if (accordionMode) {
-              cumulativeNonRadio += pass.nonRadioFilled;
-              cumulativeRadioGroups += pass.radioGroupsFilled;
-            } else {
-              cumulativeNonRadio = 0;
-              cumulativeRadioGroups = 0;
+            // Transition check 3: did the visible control count change (e.g. Fireside ZIP gate -> full form)?
+            const postScope = await detectContactFormScope(target);
+            const postCountRes = await frameAction(target, {
+              action: 'exists',
+              ...(postScope ? { within: postScope } : {}),
+              selector: NON_RADIO_CONTROL_SELECTOR,
+              visible: true
+            }, 2500);
+            if (postCountRes.ok && postCountRes.count > 0 && postCountRes.count !== prevControlCount) {
+              wizAdvanced = true;
+              break;
             }
           }
 
@@ -2078,7 +1716,7 @@
           }
 
           if (!wizAdvanced) {
-            updateStepLog(wizLi, 'warn', `Did not detect Page ${pageNum + 1} within 14s — handing off to manualStep`);
+            updateStepLog(wizLi, 'warn', `Did not detect Page ${pageNum + 1} within 16s — handing off to manualStep`);
             manualHandoffNeeded = true;
             await openManualHandoff(
               target,
@@ -2108,6 +1746,7 @@
       } finally {
         isRunning = false;
         runBtn.disabled = !wasConnected;
+        testMyRepGoBtn.disabled = !wasConnected;
         stopBtn.disabled = true;
       }
     }
@@ -2115,6 +1754,160 @@
     // -------------------------------------------------------------------------
     // UI Event Listeners
     // -------------------------------------------------------------------------
+    // JSONP call to official U.S. Census Geocoder (zero CORS issues, zero API keys, zero CAPTCHA)
+    // Resolves street + city + state + zip -> Congressional District (e.g. "WA-07", "IL-08")
+    function geocodeHouseDistrict(profile, timeoutMs = 12000) {
+      return new Promise((resolve, reject) => {
+        const cbName = `__fjsCensusCb_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+        const script = document.createElement('script');
+        let settled = false;
+
+        const cleanup = () => {
+          delete window[cbName];
+          script.remove();
+          clearTimeout(timer);
+        };
+
+        const timer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(new Error('U.S. Census address lookup timed out'));
+        }, timeoutMs);
+
+        window[cbName] = data => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          try {
+            const matches = data?.result?.addressMatches || [];
+            if (!matches.length) {
+              reject(new Error('Address not matched by U.S. Census Geocoder — check street/city/state/ZIP'));
+              return;
+            }
+            const geos = matches[0].geographies || {};
+            const cdKey = Object.keys(geos).find(k => /congressional/i.test(k));
+            const cdObj = cdKey && Array.isArray(geos[cdKey]) ? geos[cdKey][0] : null;
+            if (!cdObj) {
+              reject(new Error('No Congressional District returned for this address'));
+              return;
+            }
+            const stCode = (window.HOUSE_FIPS_TO_STATE && window.HOUSE_FIPS_TO_STATE[String(cdObj.STATE || '').padStart(2, '0')])
+              || profile.stateCode;
+            const rawDist = String(cdObj.BASENAME ?? cdObj.CDSESSN ?? '').replace(/[^0-9]/g, '');
+            const distNum = rawDist ? parseInt(rawDist, 10) : 0;
+            // At-large districts are 00 (Census sometimes encodes as 00 or 98)
+            const normDist = (distNum === 98 || distNum === 99) ? 0 : distNum;
+            const districtKey = `${stCode}-${String(normDist).padStart(2, '0')}`;
+            resolve({ districtKey, matchedAddress: matches[0].matchedAddress || '' });
+          } catch (err) {
+            reject(err);
+          }
+        };
+
+        script.onerror = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(new Error('Could not reach U.S. Census Geocoder'));
+        };
+
+        const params = new URLSearchParams({
+          street: profile.street,
+          city: profile.city,
+          state: profile.stateCode,
+          zip: profile.zip.replace(/[^0-9]/g, '').slice(0, 5),
+          benchmark: 'Public_AR_Current',
+          vintage: 'Current_Current',
+          format: 'jsonp',
+          callback: cbName
+        });
+        script.src = `https://geocoding.geo.census.gov/geocoder/geographies/address?${params.toString()}`;
+        document.head.appendChild(script);
+      });
+    }
+
+    // Look up the user's U.S. House Representative from their address (zero URL input, zero CAPTCHA),
+    // load their official *.house.gov contact form into the iframe, and run the generic dataset engine.
+    async function lookupHouseRepAndRun() {
+      if (!wasConnected || isRunning) return;
+      const profile = readProfile();
+      if (!profile.zip || !profile.street || !profile.city || !profile.stateCode) {
+        statusEl.textContent = 'Please enter Street, City, State, and ZIP Code to look up your House Representative.';
+        profileDetails.open = true;
+        return;
+      }
+
+      isRunning = true;
+      abortRun = false;
+      runBtn.disabled = true;
+      testMyRepGoBtn.disabled = true;
+      stopBtn.disabled = false;
+      profileDetails.open = false;
+      clearStepLog();
+
+      let repFound = false;
+      try {
+        addStepLog('House Rep Lookup', 'U.S. Census Geocoder → House Directory', 'stage', 'Resolving Congressional District…');
+        const lookupLi = addStepLog(
+          'Find My Representative',
+          `${profile.street}, ${profile.city}, ${profile.stateCode} ${profile.zip}`,
+          'running',
+          'Querying U.S. Census Geocoder…'
+        );
+        statusEl.textContent = `Looking up House Representative for ${profile.city}, ${profile.stateCode} ${profile.zip}…`;
+
+        const geo = await geocodeHouseDistrict(profile);
+        if (abortRun) return;
+
+        const repDir = window.HOUSE_REPS_BY_DISTRICT || {};
+        const rep = repDir[geo.districtKey] || repDir[`${geo.districtKey.slice(0, 2)}-00`];
+        if (!rep || !rep.url) {
+          updateStepLog(lookupLi, 'warn', `District ${geo.districtKey} resolved, but no active House rep URL found`);
+          statusEl.textContent = `District ${geo.districtKey} found, but seat may be vacant.`;
+          return;
+        }
+
+        targetUrlInput.value = rep.url;
+        syncPresetFromUrl(rep.url);
+        updateStepLog(lookupLi, 'done', `${geo.districtKey} · Rep. ${rep.name} (${new URL(rep.url).hostname}) ✓`);
+        statusEl.textContent = `Found Rep. ${rep.name} (${geo.districtKey}) — loading contact form…`;
+
+        await new Promise(resolve => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            frame.removeEventListener('load', finish);
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(finish, 10000);
+          frame.addEventListener('load', finish, { once: true });
+          if (!loadTargetFrame()) finish();
+        });
+        await sleep(1400);
+        repFound = true;
+      } catch (err) {
+        addStepLog('House Rep Lookup Error', err.message || String(err), 'error', 'Check address or use preset/URL bar');
+        statusEl.textContent = err.message || 'Address lookup failed.';
+      } finally {
+        isRunning = false;
+        runBtn.disabled = !wasConnected;
+        testMyRepGoBtn.disabled = !wasConnected;
+        stopBtn.disabled = true;
+      }
+
+      if (repFound && !abortRun) {
+        await runGenericAutoFill();
+      }
+    }
+
+    function syncPresetFromUrl(val) {
+      const matchKey = Object.keys(REP_PRESETS).find(k => REP_PRESETS[k].url === val);
+      repPresetSelect.value = matchKey || 'custom';
+    }
+
     repPresetSelect.addEventListener('change', () => {
       const key = repPresetSelect.value;
       if (key === 'custom') {
@@ -2138,9 +1931,12 @@
     });
 
     targetUrlInput.addEventListener('input', () => {
-      const val = targetUrlInput.value.trim();
-      const matchKey = Object.keys(REP_PRESETS).find(k => REP_PRESETS[k].url === val);
-      repPresetSelect.value = matchKey || 'custom';
+      syncPresetFromUrl(targetUrlInput.value.trim());
+    });
+
+    testMyRepForm.addEventListener('submit', e => {
+      e.preventDefault();
+      lookupHouseRepAndRun();
     });
 
     loadUrlBtn.addEventListener('click', () => {

@@ -19,13 +19,18 @@ Maintain two Congress example pages in `examples/`:
 1. **`examples/congress-contact-test.html`** — A focused, deterministic 2-page demo against `lofgren.house.gov` (San Jose City Hall `200 E Santa Clara St, San Jose, CA 95113`) exercising `fill`, `select`, `verify`, `detectCaptcha` → `solveCaptcha`, `click`, and `manualStep` in both visible and Headless (`display: none`) modes.
 2. **`examples/generic-congress-contact-demo.html`** — The **canonical generic Congress contact automation example**, pre-loaded with 11 verified public-landmark presets across all 4 major House.gov platforms + a Custom URL bar for any `*.house.gov` / `*.senate.gov` page.
 
-### Architecture of `generic-congress-contact-demo.html`
-- **Frame discovery (`LIST_FRAMES`):** Resolves the active allowlisted subframe (including nested allowlisted iframes) containing visible form controls, and dismisses optional welcome modals (`button[aria-label="Close"]`) before Stage 1.
-- **Stage 1 (Optional Address Lookup Gate):** Scopes gate detection to the active contact `<form>` (`detectContactFormScope`), supports both button-submitted gates (Drupal EVO full-address gates, Fireside `zip5`/`zip4` gates) and buttonless Google Places autocomplete gates (Indigov), and falls back to `manualStep` if a bespoke gate doesn't advance.
-- **Stage 2 & 3 (Bounded N-Page Wizard Loop + Generic Extra-Field Counter):** Iterates up to `MAX_WIZARD_PAGES = 6` pages (handling 1-page WordPress/Fireside forms through 4-page Drupal EVO wizards like Pelosi & Lofgren):
-  - Runs 20 optional canonical field specs (`Prefix`, `First Name`, `MI`, `Last Name`, `Suffix`, `Street Address`, `Address 2`, `City`, `State`, `ZIP`, `ZIP+4`, `Email`, `Confirm Email`, `Phone Type`, `Phone`, `Issue / Topic`, `Would You Like a Response?`, `Newsletter`, `Subject`, `Message`), skipping absent fields cleanly.
-  - Runs a **strictly boolean-only generic extra-field counter** using existing `exists` + `index: nonRadioFilled` (plus unhandled radio group and `:invalid` checks) scoped to the active contact `<form>`.
-  - Runs `detectCaptcha` → `solveCaptcha` on each page, advances safe `Next Page` / `Continue` wizard buttons (never final `Submit` / `Send`), detects page transitions generically (filled anchor disappearing or Next button disappearing), and hands off to `manualStep` **only** when extra/unfilled fields, validation failures, or >6 wizard pages are detected.
+### Architecture of `generic-congress-contact-demo.html` + `congress-questions.js`
+- **Declarative Question Dataset (`examples/congress-questions.js`):** Loaded via `<script src="congress-questions.js"></script>` (zero `fetch()`, works on `http://` and `file://`), exporting `window.CONGRESS_FORM_DATASET` with `formScopes`, `overlayCloseSelectors`, `nextButtons`, `gateSubmitButtons`, and 20 canonical `questions` ordered **strictly most-specific → broadest** (`address2` before `street`, `zip4` before `zip`, `confirmEmail` before `email`, `phoneType` before `phone`, `subject` before `message`). Adding support for a new congressional question is a single object append.
+- **Frame discovery (`LIST_FRAMES`):** Resolves the active allowlisted subframe (including nested allowlisted iframes) containing visible form controls, and dismisses optional welcome modals before Page 1.
+- **Unified Dataset-Driven Multi-Page Loop (`for page = 1..maxWizardPages`):** Runs the entire ordered dataset on every page (handling address gates, 1-page WordPress/Fireside forms, 2-step Indigov progressive-disclosure accordions, and 4–5 page Drupal EVO wizards identically) using a **4-step per-question pipeline**:
+  1. **Detect (`exists`):** Probe candidate; skip if `count === 0`.
+  2. **Ambiguity guard (`exists().count > 1`):** Skip overly broad candidates matching `> 1` element (falling through to more specific candidates, or skipping with a warning if all candidates are ambiguous).
+  3. **Pre-fill `is_filled` check (`verify`):** Skip text inputs where `verify({ expected: '' })` returns `matched: false`, and dropdowns/checkboxes already matching the target value — naturally preventing selector overlap and handling pre-filled accordion fields (Indigov) with zero site-specific logic.
+  4. **Write + Verify:** Fill / select / check / `.pac-item` autocomplete (`ArrowDown` + `Enter`), then verify.
+- **Per-Page Footer & Safe Advancement:**
+  - Runs a **single-call extra-field check** via `exists(NON_RADIO_CONTROL_SELECTOR).count > nonRadioHandled` (plus unhandled radio group and `:invalid` checks) scoped to the active contact `<form>`.
+  - Runs `detectCaptcha` → `solveCaptcha` on each page.
+  - Advances safe `nextButtons` (`Go To Next Step`, `Next Page`, `Next`, `Continue`), or allows fallback `gateSubmitButtons` **strictly when `totalFilled < 5 && !messageFilled`** (covering early ZIP-lookup gates like Fireside while **never** auto-submitting final contact forms). Detects transitions via anchor disappearance, Next-button disappearance/disable, or visible control-count change, and hands off to `manualStep` only when extra/unfilled fields, validation failures, or >6 pages are detected.
 
 ## Real-World Pitfalls Discovered & Fixed
 
