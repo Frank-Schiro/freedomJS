@@ -38,10 +38,11 @@ You do **not** need to read `manifest.base.json`, `build.py`, `examples/google-t
   - `PING` → `{ ok: true, connected: true, origin, expiresAt, allowlist }`.
   - `LIST_FRAMES` → `{ ok: true, frames: [{ frameId, parentFrameId, name, host }] }` (allowlist-filtered; no full URLs/query strings).
   - `IFRAME_ACTION` → resolves target frame (`frameId`, `iframeUrl`, or `frameIndex`), checks `isTargetAllowed(target.url, allowlist)`, and runs `runIframeAction(msg)` in the iframe's isolated world.
-- **13 Write-Only, Boolean-Return Actions (`runIframeAction`):**
-  `exists`, `waitFor`, `fill` (alias `type`), `select`, `searchSelect`, `click`, `check`, `pressKey`, `submit`, `setSlider`, `upload`, `verify`, `scroll`.
+- **16 Write-Only, Boolean-Return Actions (`runIframeAction` + `detectCaptcha` / `solveCaptcha` / `manualStep`):**
+  `exists`, `waitFor`, `fill` (alias `type`), `select`, `searchSelect`, `click`, `check`, `pressKey`, `submit`, `setSlider`, `upload`, `verify`, `scroll`, `detectCaptcha`, `solveCaptcha`, `manualStep`.
   - Shared target params: `selector`, `index`, `within`, `text`, `labelText`, `visible`; frame targeting: `frameId`, `iframeUrl`, or `frameIndex`.
-  - **Strict rule (ADR-02):** Never return page text, input values, or HTML (`read` and `query` are disallowed). Only booleans (`{ ok }`, `exists`, `found`, `matched`) and allowlisted frame names (`LIST_FRAMES`) are returned. No `eval` / remote code — all actions are statically bundled to meet Chrome Web Store and Firefox AMO MV3 policies.
+  - **Shared in-place live-`<iframe>` modal engine (`showIframeModalInHost` / `pollIframeModalInHost` / `hideIframeModalInHost`):** Used by both `solveCaptcha` (compact `480×640` card + in-iframe `#__freedomjs_captcha_veil__` isolating only the CAPTCHA widget while keeping hCaptcha/reCAPTCHA image-grid challenges on top) and `manualStep` (full-form `960×760` modal with `textContent`-only origin-attributed instruction banner and optional `waitForSelector`/`waitForGone`/`waitForNavigation` auto-close). Never reparents the `<iframe>` (zero state loss) and works seamlessly when the host page hides the iframe (`display: none` / Headless mode).
+  - **Strict rule (ADR-02):** Never return page text, input values, CAPTCHA response tokens, or HTML (`read` and `query` are disallowed). Only booleans (`{ ok }`, `exists`, `found`, `matched`, `detected`, `solved`, `completed`), static CAPTCHA provider enum (`'hcaptcha' | 'recaptcha' | 'turnstile' | 'custom' | null`), and allowlisted frame names (`LIST_FRAMES`) are returned. No `eval` / remote code — all actions are statically bundled to meet Chrome Web Store and Firefox AMO MV3 policies.
 - **Website Auto-Setup Integration Contract (ADR-04):**
   1. `window.freedomJSConfig = () => ({ token, allowlist })` (JS hook probed on toolbar icon click).
   2. `<meta name="freedomjs-token" content="...">` + `<meta name="freedomjs-allowlist" content="*.gov">` or `<meta name="freedomjs-config" content='{"token":"...","allowlist":["*.gov"]}'>` (fallback probed on toolbar icon click).
@@ -50,7 +51,7 @@ You do **not** need to read `manifest.base.json`, `build.py`, `examples/google-t
 - **Popup message types (`handleMessage`):** Guarded by `sender.url.startsWith(ext.runtime.getURL(''))`: `POPUP_GET_SITES`, `POPUP_PROBE_TAB`, `POPUP_GET_PENDING`, `POPUP_CLEAR_PENDING`, `POPUP_REGISTER`, `POPUP_UPDATE_ALLOWLIST`, `POPUP_EXTEND`, `POPUP_TOGGLE_DISABLE`, `POPUP_REMOVE`.
 
 ### `src/bridge.js` & `src/connect.js`
-- `src/bridge.js` — Dynamically injected ONLY on active registered origins. Relays `FREEDOMJS_REQ` ↔ `FREEDOMJS_RES`, emits `FREEDOMJS_READY`.
+- `src/bridge.js` — Dynamically injected ONLY on active registered origins. Relays `FREEDOMJS_REQ` ↔ `FREEDOMJS_RES`, relays `FREEDOMJS_CAPTCHA_EVENT` and `FREEDOMJS_MANUAL_EVENT` from background to page, emits `FREEDOMJS_READY`.
 - `src/connect.js` — Static content script on `<all_urls>`. ONLY handles `FREEDOMJS_DETECT` → `FREEDOMJS_INSTALLED` and `FREEDOMJS_CONNECT` → opens user approval popup. Zero DOM automation access.
 
 ### `src/popup.html`, `src/popup.css`, `src/popup.js`
@@ -64,11 +65,18 @@ You do **not** need to read `manifest.base.json`, `build.py`, `examples/google-t
 - `Makefile` & `requirements.txt` — `make install`, `make build`, `make clean`.
 - `docs/index.html`, `docs/styles.css`, `docs/app.js` — GitHub Pages landing site with interactive toolbar icon modal preview.
 - `examples/google-test.html` — Single-page test site using `window.freedomJSConfig`, Connect button, `fill` + `verify` against real `https://www.google.com`.
+- `examples/congress-contact-test.html` — Focused 2-page Silicon Valley demo (`lofgren.house.gov`, San Jose City Hall) exercising `fill`, `select`, `verify`, `detectCaptcha` → `solveCaptcha`, `manualStep`, and Headless (`display: none`) mode.
+- `examples/generic-congress-contact-demo.html` — Canonical generic U.S. Congress contact automation example (11 public-landmark presets across Drupal EVO, Fireside, WordPress CF7, and Indigov + Custom URL, optional canonical fields, respectful pacing, `solveCaptcha`, and mandatory `manualStep` review before submit).
 - **ADRs (in order):**
   1. `docs/adrs/adr-01-token-scoped-iframe-automation.md` — Core MV3 dual-browser architecture.
   2. `docs/adrs/adr-02-security-model-and-store-compliance.md` — Security model (booleans/frame-names only, wildcard allowlists, user approval, Chrome/Firefox store compliance without `eval`).
-  3. `docs/adrs/adr-03-whitelisted-command-basis.md` — Full 13-command whitelist specification + `PING` / `LIST_FRAMES`.
+  3. `docs/adrs/adr-03-whitelisted-command-basis.md` — Full 16-command whitelist specification + `PING` / `LIST_FRAMES`.
   4. `docs/adrs/adr-04-website-auto-setup.md` — Website auto-setup mechanisms (JS hook, `<meta>` tags, `data-freedomjs-connect`, `FREEDOMJS_CONNECT` + OAuth-style modal).
+  5. `docs/adrs/adr-05-captcha-detection-and-modal-handoff.md` — Static bundled CAPTCHA detectors (`detectCaptcha`) and headless-safe CAPTCHA-only Spotlight Modal (`solveCaptcha`).
+  6. `docs/adrs/adr-06-manual-step-user-handoff.md` — Human-in-the-loop full-form modal handoff (`manualStep`) with origin attribution and optional auto-close conditions.
+  7. `docs/adrs/adr-07-canonical-congress-automation-example.md` — Canonical generic Congress contact automation example, cross-platform pitfalls, and fixes.
+  8. `docs/adrs/adr-08-cross-origin-iframe-cookie-management.md` — Allowlist-scoped `SameSite=None` iframe cookie management (Firefox blocking `onHeadersReceived` + Chrome observational `onHeadersReceived` + `cookies.set` / `cookies.onChanged`).
+  9. `docs/adrs/adr-09-developer-browser-testing-and-webdriver-isolation.md` — Developer browser testing & WebDriver isolation (Firefox `user.js` + local-dev helper add-on, Chrome `--disable-blink-features=AutomationControlled`, and `make test-cookies`).
 
 ## Critical Browser Gotchas (Do Not Regress)
 

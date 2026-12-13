@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>freedomJS — Safe, Write-Only Website Automation with Vanilla JS</title>
-  <meta name="description" content="Manifest V3 browser extension for Chrome &amp; Firefox combining per-site target domain allowlists, 13 whitelisted write-only commands (booleans only), and 1-click developer auto-setup.">
+  <meta name="description" content="Manifest V3 browser extension for Chrome &amp; Firefox combining per-site target domain allowlists, 16 whitelisted write-only commands (booleans only), headless-safe CAPTCHA &amp; human-in-loop handoffs, and 1-click developer auto-setup.">
   <link rel="icon" type="image/png" href="assets/icon48.png">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -26,6 +26,7 @@
         <li><a href="#icon-modal">Icon Modal</a></li>
         <li><a href="#auto-setup">Auto-Setup</a></li>
         <li><a href="#vanilla-js">Vanilla JS</a></li>
+        <li><a href="#handoff">CAPTCHA &amp; Human-in-Loop</a></li>
         <li><a href="#security">Security</a></li>
       </ul>
 
@@ -46,7 +47,7 @@
         </div>
         <h1>Safely automate any website<br><span class="gradient-text">using plain Vanilla JS.</span></h1>
         <p class="hero-sub">
-          <strong>freedomJS</strong> pairs target-allowlisted <code>X-Frame-Options</code> / <code>CSP</code> header stripping with <strong>13 whitelisted, write-only DOM commands</strong> that return <strong>booleans only</strong>. Onboard users in one click with built-in auto-setup and drive cross-origin iframes via <code>window.postMessage</code>&mdash;with zero scraping risk and zero <code>eval()</code>.
+          <strong>freedomJS</strong> pairs target-allowlisted <code>X-Frame-Options</code> / <code>CSP</code> header stripping with <strong>16 whitelisted, write-only DOM commands</strong> that return <strong>booleans only</strong>&mdash;including headless-safe <strong>CAPTCHA spotlight</strong> and <strong>human-in-loop</strong> handoffs. Onboard users in one click with built-in auto-setup and drive cross-origin iframes via <code>window.postMessage</code>&mdash;with zero scraping risk and zero <code>eval()</code>.
         </p>
 
         <div id="install" class="hero-cta">
@@ -66,7 +67,9 @@
           <span>&bull;</span>
           <span>Wildcard target allowlists</span>
           <span>&bull;</span>
-          <span>13 whitelisted commands</span>
+          <span>16 whitelisted commands</span>
+          <span>&bull;</span>
+          <span>CAPTCHA &amp; human-in-loop</span>
           <span>&bull;</span>
           <span>1-click user approval</span>
           <span>&bull;</span>
@@ -249,7 +252,7 @@
           <article class="card">
             <div class="step-num">03</div>
             <h3>Write-Only Vanilla JS</h3>
-            <p>Drive forms, dropdowns, sliders, and file uploads using <strong>13 whitelisted commands</strong> over <code>window.postMessage</code>. Every action returns booleans only&mdash;never page content.</p>
+            <p>Drive forms, dropdowns, sliders, uploads, CAPTCHAs, and human-in-loop flows using <strong>16 whitelisted commands</strong> over <code>window.postMessage</code>. Every action returns booleans only&mdash;never page content.</p>
           </article>
         </div>
       </div>
@@ -290,9 +293,9 @@
       <div class="container">
         <div class="section-head">
           <div class="eyebrow">Whitelisted Command Basis &middot; ADR-03</div>
-          <h2>13 Write-Only Commands in Plain Vanilla JS</h2>
+          <h2>16 Write-Only Commands in Plain Vanilla JS</h2>
           <p>
-            Automate React/Vue inputs, Workday/Select2/ARIA comboboxes, checkboxes, sliders, PDF uploads, and nested iframes over <code>window.postMessage</code>. Any action outside the whitelist is rejected.
+            Automate React/Vue inputs, Workday/Select2/ARIA comboboxes, checkboxes, sliders, PDF uploads, CAPTCHAs, human-in-loop steps, and nested iframes over <code>window.postMessage</code>. Any action outside the whitelist is rejected.
           </p>
         </div>
 
@@ -310,7 +313,7 @@
         </div>
 
         <div class="actions-bar">
-          <span class="actions-label">13 whitelisted write-only actions:</span>
+          <span class="actions-label">16 whitelisted write-only actions:</span>
           <span class="action-pill">exists</span>
           <span class="action-pill">waitFor</span>
           <span class="action-pill">fill</span>
@@ -324,12 +327,61 @@
           <span class="action-pill">upload</span>
           <span class="action-pill">verify</span>
           <span class="action-pill">scroll</span>
+          <span class="action-pill">detectCaptcha</span>
+          <span class="action-pill">solveCaptcha</span>
+          <span class="action-pill">manualStep</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- CAPTCHA & Human-in-Loop Modal Handoffs (ADR-05 & ADR-06) -->
+    <section id="handoff" class="section">
+      <div class="container">
+        <div class="section-head">
+          <div class="eyebrow">CAPTCHA &amp; Human-in-Loop &middot; ADR-05 &amp; ADR-06</div>
+          <h2>Headless-Safe CAPTCHA &amp; Human-in-Loop</h2>
+          <p>
+            Run automation inside a hidden <code>display: none</code> iframe and seamlessly surface the live frame only when a human is needed&mdash;zero DOM reparenting, zero lost form state or CSRF tokens.
+          </p>
+        </div>
+
+        <div class="features-grid" style="margin-bottom: 24px;">
+          <article class="card">
+            <div class="step-num">ADR-05 &middot; CAPTCHA Spotlight</div>
+            <h3>Built-In CAPTCHA Detection &amp; Isolated Modal</h3>
+            <p>
+              <code>detectCaptcha</code> and <code>solveCaptcha</code> bundle static detectors for <strong>hCaptcha</strong>, <strong>reCAPTCHA</strong>, <strong>Cloudflare Turnstile</strong>, and custom selectors. When unsolved, freedomJS promotes the live iframe in place into a <code>480&times;640</code> closed Shadow DOM modal with an in-iframe veil showing <em>only</em> the CAPTCHA and its puzzle, polls until solved, restores the iframe, and emits <code>FREEDOMJS_CAPTCHA_EVENT</code>&mdash;never returning CAPTCHA tokens.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="step-num">ADR-06 &middot; Human-in-Loop</div>
+            <h3>Full-Form Human-in-Loop for Login, 2FA &amp; Review</h3>
+            <p>
+              <code>manualStep</code> surfaces the full live iframe (up to <code>960&times;760</code>, no veil) whenever human action is required&mdash;authentication/MFA, validation error recovery, or final submission review. Prompts render via strict <code>textContent</code> with browser-verified origin attribution (<code>From &lt;senderHost&gt;:</code>), support zero-click auto-resume (<code>waitForSelector</code> / <code>waitForGone</code> / <code>waitForNavigation</code>) or manual <strong>Done / Continue</strong>, and emit <code>FREEDOMJS_MANUAL_EVENT</code>.
+            </p>
+          </article>
+        </div>
+
+        <div class="code-showcase">
+          <div class="code-topbar">
+            <div class="code-tabs" role="tablist" aria-label="CAPTCHA and Human-in-Loop code examples">
+              <button class="code-tab handoff-tab active" role="tab" aria-selected="true" data-handoff="captcha" type="button">CAPTCHA Handoff (ADR-05)</button>
+              <button class="code-tab handoff-tab" role="tab" aria-selected="false" data-handoff="manual" type="button">Human-in-Loop (ADR-06)</button>
+            </div>
+            <button id="copyHandoffBtn" class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre class="code-block"><code id="handoffCodeContent"></code></pre>
+        </div>
+
+        <div class="callout-bar">
+          <strong>Zero state loss &amp; zero new permissions:</strong> Both modals promote the existing <code>&lt;iframe&gt;</code> in place via saved inline styles (never reloading it), enforce the site&rsquo;s domain allowlist, and return booleans/provider enums only.
         </div>
       </div>
     </section>
 
     <!-- Security & Privacy Section (ADR-02) -->
-    <section id="security" class="section">
+    <section id="security" class="section section-alt">
       <div class="container">
         <div class="section-head">
           <div class="eyebrow">Defense in Depth &middot; ADR-02</div>
@@ -340,7 +392,7 @@
         <div class="features-grid">
           <article class="card">
             <h3>Write-Only Return Contract (Booleans Only)</h3>
-            <p>DOM-reading commands are forbidden. Every <code>IFRAME_ACTION</code> returns booleans only (<code>ok</code>, <code>exists</code>, <code>found</code>, <code>matched</code>)&mdash;never page text, HTML, cookies, or input values. <code>LIST_FRAMES</code> exposes only allowlisted frame IDs, names, and hosts.</p>
+            <p>DOM-reading commands are forbidden. Every <code>IFRAME_ACTION</code> returns booleans/enums only (<code>ok</code>, <code>exists</code>, <code>found</code>, <code>matched</code>, <code>solved</code>, <code>completed</code>)&mdash;never page text, HTML, cookies, CAPTCHA tokens, or input values. <code>LIST_FRAMES</code> exposes only allowlisted frame IDs, names, and hosts.</p>
           </article>
           <article class="card">
             <h3>Per-Site Wildcard Target Allowlists</h3>
@@ -348,11 +400,11 @@
           </article>
           <article class="card">
             <h3>Bundled Command Whitelist (Zero <code>eval</code>)</h3>
-            <p>No remotely hosted code, no <code>eval()</code>, and no <code>new Function()</code>. All 13 commands are static, reviewed code bundled in the extension package&mdash;satisfying Chrome Web Store &amp; Firefox AMO MV3 policies with zero developer-mode toggles.</p>
+            <p>No remotely hosted code, no <code>eval()</code>, and no <code>new Function()</code>. All 16 commands are static, reviewed code bundled in the extension package&mdash;satisfying Chrome Web Store &amp; Firefox AMO MV3 policies with zero developer-mode toggles.</p>
           </article>
           <article class="card">
-            <h3>Explicit Consent, Origin Isolation &amp; 24h TTL</h3>
-            <p>Origin is always verified by the browser (<code>sender.url</code> including port), paired with a per-origin secret token, explicit Approve/Decline consent, and automatic 24h expiration cleanup.</p>
+            <h3>Explicit Consent, Origin Attribution &amp; 24h TTL</h3>
+            <p>Origin is always verified by the browser (<code>sender.url</code> including port), paired with a per-origin secret token, explicit Approve/Decline consent, closed Shadow DOM modals with verified origin attribution, and automatic 24h expiration cleanup.</p>
           </article>
         </div>
       </div>
@@ -373,6 +425,7 @@
         <a href="#icon-modal">Icon Modal</a>
         <a href="#auto-setup">Auto-Setup</a>
         <a href="#vanilla-js">Vanilla JS</a>
+        <a href="#handoff">CAPTCHA &amp; Human-in-Loop</a>
         <a href="#security">Security</a>
         <a href="privacy.html">Privacy Policy</a>
       </div>

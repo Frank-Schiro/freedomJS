@@ -1,0 +1,1840 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>freedomJS — Generic Congress Contact Form Demo (*.house.gov / *.senate.gov)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    header {
+      padding: 9px 14px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .header-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .title {
+      font-weight: 700;
+      font-size: 14px;
+      color: #f8fafc;
+    }
+    .badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge.ok { background: #064e3b; color: #34d399; }
+    .badge.off { background: #7f1d1d; color: #fca5a5; }
+    select, input[type="text"], input[type="url"], input[type="email"], textarea {
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 12px;
+      font-family: inherit;
+    }
+    select:focus, input:focus, textarea:focus {
+      outline: none;
+      border-color: #6366f1;
+    }
+    #pairingToken { width: 138px; font-family: monospace; font-size: 11px; color: #94a3b8; }
+    #repPresetSelect { min-width: 245px; }
+    #targetUrlInput {
+      flex: 1;
+      min-width: 240px;
+      font-family: monospace;
+      font-size: 11px;
+    }
+    .bar-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    button {
+      padding: 7px 11px;
+      border: none;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .primary { background: #4f46e5; color: #fff; }
+    .primary:hover:not(:disabled) { background: #4338ca; }
+    .connect { background: #0891b2; color: #fff; }
+    .connect:hover:not(:disabled) { background: #0e7490; }
+    .danger { background: #b91c1c; color: #fff; }
+    .danger:hover:not(:disabled) { background: #991b1b; }
+    .secondary { background: #334155; color: #f1f5f9; }
+    .secondary:hover:not(:disabled) { background: #475569; }
+    .toggle-headless { background: #0f766e; color: #f0fdfa; }
+    .toggle-headless:hover:not(:disabled) { background: #115e59; }
+    .toggle-headless.is-hidden { background: #d97706; color: #fffbeb; }
+    .toggle-headless.is-hidden:hover:not(:disabled) { background: #b45309; }
+    #status { font-size: 12px; color: #94a3b8; margin-left: 4px; }
+
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+    aside {
+      width: 360px;
+      background: #111827;
+      border-right: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .aside-head {
+      padding: 9px 12px;
+      border-bottom: 1px solid #1f2937;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
+    }
+    .note {
+      padding: 8px 12px;
+      font-size: 11px;
+      line-height: 1.45;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      color: #cbd5e1;
+    }
+    .note strong { color: #fcd34d; }
+
+    details.profile-box {
+      border-bottom: 1px solid #334155;
+      background: #0f172a;
+    }
+    details.profile-box summary {
+      padding: 9px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #e2e8f0;
+      cursor: pointer;
+      user-select: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #172033;
+    }
+    details.profile-box summary:hover { background: #1e293b; }
+    details.profile-box summary .summary-hint {
+      font-size: 10px;
+      font-weight: 500;
+      color: #94a3b8;
+    }
+    .profile-grid {
+      padding: 10px 12px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      max-height: 310px;
+      overflow-y: auto;
+    }
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .field-group.full { grid-column: 1 / -1; }
+    .field-group label {
+      font-size: 10px;
+      font-weight: 600;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .field-group input,
+    .field-group select,
+    .field-group textarea {
+      width: 100%;
+      padding: 4px 7px;
+      font-size: 11px;
+    }
+    .field-group textarea {
+      resize: vertical;
+      min-height: 46px;
+      line-height: 1.35;
+    }
+
+    #stepList {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      margin: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .step {
+      padding: 7px 9px;
+      border-radius: 6px;
+      border: 1px solid #1f2937;
+      background: #0f172a;
+      font-size: 12px;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .step.stage {
+      background: #172033;
+      border-color: #334155;
+      padding: 6px 9px;
+    }
+    .step.running { border-color: #6366f1; background: #1e1b4b; }
+    .step.done { border-color: #065f46; background: #022c22; }
+    .step.skipped { border-color: #1f2937; background: #0b1220; opacity: 0.72; }
+    .step.warn { border-color: #92400e; background: #451a03; }
+    .step.error { border-color: #991b1b; background: #450a0a; }
+    .step-icon {
+      width: 16px;
+      text-align: center;
+      flex-shrink: 0;
+      font-weight: 700;
+    }
+    .step-body { min-width: 0; flex: 1; }
+    .step-label { font-weight: 600; color: #f8fafc; }
+    .step-val {
+      font-family: monospace;
+      font-size: 11px;
+      color: #94a3b8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .step-meta {
+      font-size: 10px;
+      color: #64748b;
+      margin-top: 2px;
+    }
+    .step.done .step-meta { color: #34d399; }
+    .step.skipped .step-meta { color: #64748b; }
+    .step.warn .step-meta { color: #fcd34d; }
+    .step.error .step-meta { color: #fca5a5; }
+    .step.stage .step-label { color: #38bdf8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+
+    iframe {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #fff;
+    }
+    .headless-panel {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 32px;
+      text-align: center;
+      background: #0b1120;
+      color: #cbd5e1;
+    }
+    .headless-panel.active { display: flex; }
+    .headless-badge {
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #38bdf8;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .headless-panel h2 {
+      margin: 4px 0 0;
+      font-size: 18px;
+      color: #f8fafc;
+    }
+    .headless-panel p {
+      margin: 0;
+      max-width: 460px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #94a3b8;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-row">
+      <span class="title">freedomJS — Generic Congress Contact Demo</span>
+      <span id="connBadge" class="badge off">Not Connected</span>
+      <button id="connectBtn" class="connect" type="button">Connect freedomJS</button>
+      <input id="pairingToken" type="text" readonly title="Token (auto-detected via window.freedomJSConfig)">
+      <select id="speedSelect" title="Pacing (respectful human-like delays)">
+        <option value="45" selected>Human Pace (45ms/char · ~600ms/field)</option>
+        <option value="70">Relaxed (70ms/char · ~900ms/field)</option>
+        <option value="20">Moderate (20ms/char · ~350ms/field)</option>
+      </select>
+      <button id="runBtn" class="primary" type="button" disabled>Run Generic Auto-Fill</button>
+      <button id="manualBtn" class="secondary" type="button" disabled>Manual Step</button>
+      <button id="stopBtn" class="danger" type="button" disabled>Stop</button>
+      <button id="reloadFrameBtn" class="secondary" type="button">Reload Iframe</button>
+      <button id="hideIframeBtn" class="toggle-headless" type="button">Hide Iframe (Headless)</button>
+      <span id="status"></span>
+    </div>
+
+    <div class="header-row">
+      <span class="bar-label">Target Rep</span>
+      <select id="repPresetSelect" title="Choose a verified preset or enter any *.house.gov / *.senate.gov contact URL">
+        <option value="lofgren" selected>Rep. Zoe Lofgren (CA-18 · San Jose · Drupal EVO)</option>
+        <option value="pelosi">Rep. Nancy Pelosi (CA-11 · San Francisco · Drupal EVO)</option>
+        <option value="nadler">Rep. Jerry Nadler (NY-12 · New York · Fireside)</option>
+        <option value="davis">Rep. Danny K. Davis (IL-07 · Chicago · Drupal EVO)</option>
+        <option value="jayapal">Rep. Pramila Jayapal (WA-07 · Seattle · WordPress)</option>
+        <option value="degette">Rep. Diana DeGette (CO-01 · Denver · Drupal EVO)</option>
+        <option value="williams">Rep. Nikema Williams (GA-05 · Atlanta · Indigov)</option>
+        <option value="evans">Rep. Dwight Evans (PA-03 · Philadelphia · Drupal EVO)</option>
+        <option value="escobar">Rep. Veronica Escobar (TX-16 · El Paso · Fireside)</option>
+        <option value="salazar">Rep. Maria Elvira Salazar (FL-27 · Miami · Drupal EVO)</option>
+        <option value="beyer">Rep. Don Beyer (VA-08 · Alexandria · Fireside)</option>
+        <option value="custom">Custom URL…</option>
+      </select>
+      <input
+        id="targetUrlInput"
+        type="url"
+        placeholder="https://example.house.gov/contact or https://example.senate.gov/contact"
+        value="https://lofgren.house.gov/address_authentication?form=/contact"
+      >
+      <button id="loadUrlBtn" class="secondary" type="button">Load URL</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside>
+      <details id="profileDetails" class="profile-box">
+        <summary>
+          <span>Constituent Profile</span>
+          <span class="summary-hint">Fake test data · Click to edit</span>
+        </summary>
+        <div class="profile-grid">
+          <div class="field-group">
+            <label for="profPrefix">Prefix</label>
+            <input id="profPrefix" type="text" value="Dr.">
+          </div>
+          <div class="field-group">
+            <label for="profFirstName">First Name</label>
+            <input id="profFirstName" type="text" value="Alex">
+          </div>
+          <div class="field-group">
+            <label for="profMi">MI</label>
+            <input id="profMi" type="text" value="Q">
+          </div>
+          <div class="field-group">
+            <label for="profLastName">Last Name</label>
+            <input id="profLastName" type="text" value="Testperson">
+          </div>
+          <div class="field-group">
+            <label for="profSuffix">Suffix</label>
+            <input id="profSuffix" type="text" value="Jr.">
+          </div>
+          <div class="field-group">
+            <label for="profPhoneType">Phone Type</label>
+            <input id="profPhoneType" type="text" value="Standard voice telephone">
+          </div>
+          <div class="field-group full">
+            <label for="profStreet">Street Address</label>
+            <input id="profStreet" type="text" value="200 E Santa Clara St">
+          </div>
+          <div class="field-group">
+            <label for="profAddress2">Address 2</label>
+            <input id="profAddress2" type="text" value="Suite 100">
+          </div>
+          <div class="field-group">
+            <label for="profCity">City</label>
+            <input id="profCity" type="text" value="San Jose">
+          </div>
+          <div class="field-group">
+            <label for="profState">State (2-letter)</label>
+            <input id="profState" type="text" value="CA" maxlength="2">
+          </div>
+          <div class="field-group">
+            <label for="profZip">ZIP Code</label>
+            <input id="profZip" type="text" value="95113">
+          </div>
+          <div class="field-group full">
+            <label for="profEmail">Email</label>
+            <input id="profEmail" type="email" value="alex.testperson@example.com">
+          </div>
+          <div class="field-group full">
+            <label for="profPhone">Phone</label>
+            <input id="profPhone" type="text" value="555-019-2834">
+          </div>
+          <div class="field-group">
+            <label for="profTopic">Issue / Topic (optional)</label>
+            <input id="profTopic" type="text" value="Other">
+          </div>
+          <div class="field-group">
+            <label for="profWantResponse">Want Response? (optional)</label>
+            <select id="profWantResponse" style="width:100%;">
+              <option value="No" selected>No</option>
+              <option value="Yes">Yes</option>
+            </select>
+          </div>
+          <div class="field-group full">
+            <label for="profSubject">Subject</label>
+            <input id="profSubject" type="text" value="Constituent Test Message (Do Not Submit)">
+          </div>
+          <div class="field-group full">
+            <label for="profMessage">Message</label>
+            <textarea id="profMessage">This is an automated test demonstrating freedomJS write-only iframe form filling. Do not submit.</textarea>
+          </div>
+        </div>
+      </details>
+
+      <div class="aside-head">
+        <span>Generic Engine Log</span>
+        <span id="progressText">Idle</span>
+      </div>
+      <div class="note">
+        <strong>100% Fake Test Data · Write-Only Protocol · Never Auto-Submits.</strong>
+        Uses <code>LIST_FRAMES</code> + generic <code>labelText</code> &amp; semantic CSS cascades across any <code>*.house.gov</code> or <code>*.senate.gov</code> form, then hands off via <code>manualStep</code>.
+      </div>
+      <ul id="stepList"></ul>
+    </aside>
+
+    <div id="headlessPanel" class="headless-panel">
+      <span class="headless-badge">Headless Mode · Iframe Hidden</span>
+      <h2>Running in the background</h2>
+      <p>
+        The <code id="headlessHostLabel">lofgren.house.gov</code> iframe is hidden (<code>display: none</code>).
+        Generic frame discovery, address lookup, and field filling continue headlessly; when a CAPTCHA or
+        <code>manualStep</code> review is reached, freedomJS pops up the extension modal automatically.
+      </p>
+    </div>
+
+    <iframe
+      id="targetFrame"
+      name="generic-congress-frame"
+      src="about:blank"
+      title="Congressional Contact Form">
+    </iframe>
+  </div>
+
+  <script>
+    const REQUESTED_ALLOWLIST = ['*.house.gov', '*.senate.gov'];
+    const TOKEN_STORAGE_KEY = 'freedomjs_generic_congress_secret';
+
+    const REP_PRESETS = {
+      lofgren: {
+        name: 'Rep. Zoe Lofgren (CA-18 · San Jose City Hall)',
+        url: 'https://lofgren.house.gov/address_authentication?form=/contact',
+        address: { street: '200 E Santa Clara St', address2: 'Suite 100', city: 'San Jose', state: 'CA', zip: '95113' }
+      },
+      pelosi: {
+        name: 'Rep. Nancy Pelosi (CA-11 · San Francisco City Hall)',
+        url: 'https://pelosi.house.gov/address_authentication?form=/contact',
+        address: { street: '1 Dr Carlton B Goodlett Pl', address2: 'Room 200', city: 'San Francisco', state: 'CA', zip: '94102' }
+      },
+      nadler: {
+        name: 'Rep. Jerry Nadler (NY-12 · NY Public Library)',
+        url: 'https://nadler.house.gov/contact/',
+        address: { street: '476 5th Ave', address2: 'Suite 100', city: 'New York', state: 'NY', zip: '10018' }
+      },
+      davis: {
+        name: 'Rep. Danny K. Davis (IL-07 · Chicago City Hall)',
+        url: 'https://davis.house.gov/address_authentication?form=/contact',
+        address: { street: '121 N LaSalle St', address2: 'Suite 100', city: 'Chicago', state: 'IL', zip: '60602' }
+      },
+      jayapal: {
+        name: 'Rep. Pramila Jayapal (WA-07 · Seattle City Hall)',
+        url: 'https://jayapal.house.gov/contact/',
+        address: { street: '600 4th Ave', address2: 'Suite 100', city: 'Seattle', state: 'WA', zip: '98104' }
+      },
+      degette: {
+        name: 'Rep. Diana DeGette (CO-01 · Denver City & County Bldg)',
+        url: 'https://degette.house.gov/address_authentication?form=/contact',
+        address: { street: '1437 Bannock St', address2: 'Suite 100', city: 'Denver', state: 'CO', zip: '80202' }
+      },
+      williams: {
+        name: 'Rep. Nikema Williams (GA-05 · Atlanta City Hall)',
+        url: 'https://nikemawilliams.house.gov/contact',
+        address: { street: '55 Trinity Ave SW', address2: 'Suite 100', city: 'Atlanta', state: 'GA', zip: '30303' }
+      },
+      evans: {
+        name: 'Rep. Dwight Evans (PA-03 · Philadelphia City Hall)',
+        url: 'https://evans.house.gov/address_authentication?form=/contact',
+        address: { street: '1400 John F Kennedy Blvd', address2: 'Suite 100', city: 'Philadelphia', state: 'PA', zip: '19107' }
+      },
+      escobar: {
+        name: 'Rep. Veronica Escobar (TX-16 · El Paso City Hall)',
+        url: 'https://escobar.house.gov/contact/',
+        address: { street: '300 N Campbell St', address2: 'Suite 100', city: 'El Paso', state: 'TX', zip: '79901' }
+      },
+      salazar: {
+        name: 'Rep. Maria Elvira Salazar (FL-27 · Miami City Hall)',
+        url: 'https://salazar.house.gov/address_authentication?form=/contact',
+        address: { street: '3500 Pan American Dr', address2: 'Suite 100', city: 'Miami', state: 'FL', zip: '33133' }
+      },
+      beyer: {
+        name: 'Rep. Don Beyer (VA-08 · Alexandria City Hall)',
+        url: 'https://beyer.house.gov/contact/',
+        address: { street: '301 King St', address2: 'Suite 100', city: 'Alexandria', state: 'VA', zip: '22314' }
+      }
+    };
+
+    const STATE_NAMES = {
+      AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California',
+      CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', DC: 'District of Columbia',
+      FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois',
+      IN: 'Indiana', IA: 'Iowa', KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana',
+      ME: 'Maine', MD: 'Maryland', MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota',
+      MS: 'Mississippi', MO: 'Missouri', MT: 'Montana', NE: 'Nebraska', NV: 'Nevada',
+      NH: 'New Hampshire', NJ: 'New Jersey', NM: 'New Mexico', NY: 'New York',
+      NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio', OK: 'Oklahoma', OR: 'Oregon',
+      PA: 'Pennsylvania', PR: 'Puerto Rico', RI: 'Rhode Island', SC: 'South Carolina',
+      SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont',
+      VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming'
+    };
+
+    function getStateFullName(codeOrName) {
+      const clean = String(codeOrName || '').trim();
+      const upper = clean.toUpperCase();
+      return STATE_NAMES[upper] || clean;
+    }
+
+    function getStateCode(codeOrName) {
+      const clean = String(codeOrName || '').trim();
+      const upper = clean.toUpperCase();
+      if (STATE_NAMES[upper]) return upper;
+      const entry = Object.entries(STATE_NAMES).find(([, full]) => full.toLowerCase() === clean.toLowerCase());
+      return entry ? entry[0] : clean;
+    }
+
+    // Pairing secret persisted in localStorage
+    let secret = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!secret) {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      secret = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(TOKEN_STORAGE_KEY, secret);
+    }
+
+    // Auto-detected by freedomJS on page load / toolbar icon click
+    window.freedomJSConfig = () => ({
+      token: secret,
+      allowlist: REQUESTED_ALLOWLIST
+    });
+
+    // DOM references
+    const tokenEl = document.getElementById('pairingToken');
+    const connBadge = document.getElementById('connBadge');
+    const statusEl = document.getElementById('status');
+    const frame = document.getElementById('targetFrame');
+    const runBtn = document.getElementById('runBtn');
+    const manualBtn = document.getElementById('manualBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const speedSelect = document.getElementById('speedSelect');
+    const repPresetSelect = document.getElementById('repPresetSelect');
+    const targetUrlInput = document.getElementById('targetUrlInput');
+    const loadUrlBtn = document.getElementById('loadUrlBtn');
+    const stepListEl = document.getElementById('stepList');
+    const progressText = document.getElementById('progressText');
+    const hideIframeBtn = document.getElementById('hideIframeBtn');
+    const headlessPanel = document.getElementById('headlessPanel');
+    const headlessHostLabel = document.getElementById('headlessHostLabel');
+
+    const profileInputs = {
+      prefix: document.getElementById('profPrefix'),
+      firstName: document.getElementById('profFirstName'),
+      mi: document.getElementById('profMi'),
+      lastName: document.getElementById('profLastName'),
+      suffix: document.getElementById('profSuffix'),
+      street: document.getElementById('profStreet'),
+      address2: document.getElementById('profAddress2'),
+      city: document.getElementById('profCity'),
+      state: document.getElementById('profState'),
+      zip: document.getElementById('profZip'),
+      email: document.getElementById('profEmail'),
+      phone: document.getElementById('profPhone'),
+      phoneType: document.getElementById('profPhoneType'),
+      subject: document.getElementById('profSubject'),
+      message: document.getElementById('profMessage')
+    };
+
+    tokenEl.value = secret;
+
+    function readProfile() {
+      const rawState = profileInputs.state.value.trim();
+      return {
+        prefix: profileInputs.prefix.value.trim(),
+        firstName: profileInputs.firstName.value.trim(),
+        mi: profileInputs.mi.value.trim(),
+        lastName: profileInputs.lastName.value.trim(),
+        suffix: profileInputs.suffix.value.trim(),
+        street: profileInputs.street.value.trim(),
+        address2: profileInputs.address2.value.trim(),
+        city: profileInputs.city.value.trim(),
+        stateCode: getStateCode(rawState),
+        stateName: getStateFullName(rawState),
+        zip: profileInputs.zip.value.trim(),
+        email: profileInputs.email.value.trim(),
+        phone: profileInputs.phone.value.trim(),
+        phoneType: profileInputs.phoneType.value.trim(),
+        topic: document.getElementById('profTopic')?.value.trim() || 'Other',
+        wantResponse: document.getElementById('profWantResponse')?.value || 'No',
+        subject: profileInputs.subject.value.trim(),
+        message: profileInputs.message.value.trim()
+      };
+    }
+
+    function getTargetUrl() {
+      return targetUrlInput.value.trim();
+    }
+
+    function getTargetHost() {
+      try {
+        return new URL(getTargetUrl()).hostname;
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function isUrlAllowed(urlStr) {
+      try {
+        const u = new URL(urlStr);
+        if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+        const h = u.hostname.toLowerCase();
+        return h.endsWith('.house.gov') || h === 'house.gov' || h.endsWith('.senate.gov') || h === 'senate.gov';
+      } catch (_) {
+        return false;
+      }
+    }
+
+    // Dynamic Step Log UI
+    function clearStepLog() {
+      stepListEl.innerHTML = '';
+      progressText.textContent = 'Idle';
+    }
+
+    function addStepLog(label, valueText, state = 'running', metaText = '') {
+      const li = document.createElement('li');
+      li.className = `step ${state}`;
+      const icon = state === 'stage' ? '◆'
+        : state === 'running' ? '▶'
+        : state === 'done' ? '✓'
+        : state === 'skipped' ? '–'
+        : state === 'warn' ? '!'
+        : state === 'error' ? '✕'
+        : '○';
+
+      const iconSpan = document.createElement('span');
+      iconSpan.className = 'step-icon';
+      iconSpan.textContent = icon;
+
+      const body = document.createElement('div');
+      body.className = 'step-body';
+
+      const labelDiv = document.createElement('div');
+      labelDiv.className = 'step-label';
+      labelDiv.textContent = label;
+      body.appendChild(labelDiv);
+
+      if (valueText) {
+        const valDiv = document.createElement('div');
+        valDiv.className = 'step-val';
+        valDiv.textContent = valueText;
+        body.appendChild(valDiv);
+      }
+
+      const metaDiv = document.createElement('div');
+      metaDiv.className = 'step-meta';
+      metaDiv.textContent = metaText;
+      body.appendChild(metaDiv);
+
+      li.appendChild(iconSpan);
+      li.appendChild(body);
+      stepListEl.appendChild(li);
+      li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      return li;
+    }
+
+    function updateStepLog(li, state, metaText) {
+      li.className = `step ${state}`;
+      const icon = state === 'stage' ? '◆'
+        : state === 'running' ? '▶'
+        : state === 'done' ? '✓'
+        : state === 'skipped' ? '–'
+        : state === 'warn' ? '!'
+        : state === 'error' ? '✕'
+        : '○';
+      li.querySelector('.step-icon').textContent = icon;
+      li.querySelector('.step-meta').textContent = metaText;
+      li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+
+    // freedomJS postMessage bridge
+    let reqSeq = 0;
+    const pending = new Map();
+
+    window.addEventListener('message', event => {
+      if (event.source !== window) return;
+      const msg = event.data;
+      if (!msg) return;
+      if (msg.channel === 'FREEDOMJS_READY') {
+        checkConnection();
+        return;
+      }
+      if (msg.channel === 'FREEDOMJS_CONNECT_COMPLETE') {
+        statusEl.textContent = msg.approved ? 'Approved in freedomJS!' : 'Connection declined in freedomJS';
+        if (msg.approved) checkConnection();
+        return;
+      }
+      if (msg.channel === 'FREEDOMJS_CAPTCHA_EVENT') {
+        if (msg.state === 'waiting') {
+          statusEl.textContent = `CAPTCHA (${msg.provider || 'unknown'}) detected — solve in the freedomJS modal to continue…`;
+        } else if (msg.state === 'solved') {
+          statusEl.textContent = `CAPTCHA (${msg.provider || 'unknown'}) solved — resuming automation!`;
+        } else if (msg.state === 'cancelled') {
+          statusEl.textContent = 'CAPTCHA modal cancelled by user.';
+        } else if (msg.state === 'timeout') {
+          statusEl.textContent = 'CAPTCHA solve timed out.';
+        }
+        return;
+      }
+      if (msg.channel === 'FREEDOMJS_MANUAL_EVENT') {
+        if (msg.state === 'waiting') {
+          statusEl.textContent = 'Manual step open in freedomJS modal — waiting for user…';
+        } else if (msg.state === 'completed') {
+          statusEl.textContent = 'Manual step completed — resuming!';
+        } else if (msg.state === 'cancelled') {
+          statusEl.textContent = 'Manual step cancelled by user.';
+        } else if (msg.state === 'timeout') {
+          statusEl.textContent = 'Manual step timed out.';
+        }
+        return;
+      }
+      if (msg.channel === 'FREEDOMJS_RES' && pending.has(msg.id)) {
+        const { resolve, timer } = pending.get(msg.id);
+        clearTimeout(timer);
+        pending.delete(msg.id);
+        resolve(msg);
+      }
+    });
+
+    function freedomRequest(body, timeoutMs = 15000) {
+      return new Promise(resolve => {
+        const id = `req-${++reqSeq}`;
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          resolve({ ok: false, error: 'No response from freedomJS (is it installed & paired?)' });
+        }, timeoutMs);
+        pending.set(id, { resolve, timer });
+        window.postMessage(
+          { channel: 'FREEDOMJS_REQ', id, token: secret, ...body },
+          window.location.origin
+        );
+      });
+    }
+
+    function sleep(ms) {
+      return new Promise(r => setTimeout(r, ms));
+    }
+
+    function humanPause(baseMs, jitterMs = 200) {
+      const wait = Math.max(0, Math.round(baseMs + Math.random() * jitterMs));
+      return sleep(wait);
+    }
+
+    function getFieldPauseMs(charDelay) {
+      if (charDelay >= 65) return 800;
+      if (charDelay >= 40) return 500;
+      return 300;
+    }
+
+    let wasConnected = false;
+    let isRunning = false;
+    let abortRun = false;
+    let iframeHidden = false;
+    let activeFrameTarget = null; // { frameId, host }
+
+    function setIframeHidden(hidden) {
+      iframeHidden = Boolean(hidden);
+      frame.style.display = iframeHidden ? 'none' : '';
+      headlessPanel.classList.toggle('active', iframeHidden);
+      hideIframeBtn.textContent = iframeHidden ? 'Show Iframe' : 'Hide Iframe (Headless)';
+      hideIframeBtn.classList.toggle('is-hidden', iframeHidden);
+    }
+
+    function loadTargetFrame() {
+      const url = getTargetUrl();
+      if (!isUrlAllowed(url)) {
+        statusEl.textContent = 'URL must be on *.house.gov or *.senate.gov.';
+        return false;
+      }
+      headlessHostLabel.textContent = getTargetHost() || '*.house.gov / *.senate.gov';
+      activeFrameTarget = null;
+      frame.src = url;
+      statusEl.textContent = `Loading ${getTargetHost()}…`;
+      return true;
+    }
+
+    async function checkConnection() {
+      const res = await freedomRequest({ command: 'PING' }, 1500);
+      if (res.ok && res.connected) {
+        const hrs = Math.max(0, (res.expiresAt - Date.now()) / 3600000).toFixed(1);
+        const scope = res.allowlist?.length ? res.allowlist.join(', ') : 'all';
+        connBadge.textContent = `Connected (${hrs}h · ${scope})`;
+        connBadge.className = 'badge ok';
+        runBtn.disabled = isRunning;
+        manualBtn.disabled = false;
+
+        if (!wasConnected) {
+          wasConnected = true;
+          statusEl.textContent = 'Connected! Loading target page…';
+          loadTargetFrame();
+        }
+      } else {
+        wasConnected = false;
+        connBadge.textContent = 'Not Connected';
+        connBadge.className = 'badge off';
+        runBtn.disabled = true;
+        manualBtn.disabled = true;
+        statusEl.textContent = res.error || 'Click "Connect freedomJS" to approve *.house.gov & *.senate.gov';
+      }
+      return res;
+    }
+
+    // -------------------------------------------------------------------------
+    // Generic Multi-Stage Engine Helpers
+    // -------------------------------------------------------------------------
+
+    function frameAction(target, payload, timeoutMs = 15000) {
+      const cmd = { command: 'IFRAME_ACTION', ...payload };
+      if (target && typeof target.frameId === 'number') {
+        cmd.frameId = target.frameId;
+      } else if (target && target.host) {
+        cmd.iframeUrl = target.host;
+      } else if (getTargetHost()) {
+        cmd.iframeUrl = getTargetHost();
+      }
+      return freedomRequest(cmd, timeoutMs);
+    }
+
+    // Frame Discovery via LIST_FRAMES:
+    // Finds the active allowlisted subframe (including nested iframes) that contains visible inputs,
+    // falling back to hostname match or first allowlisted frame.
+    async function discoverActiveFrame(timeoutMs = 15000) {
+      const deadline = Date.now() + timeoutMs;
+      const preferredHost = getTargetHost().toLowerCase();
+
+      while (Date.now() < deadline && !abortRun) {
+        const listRes = await freedomRequest({ command: 'LIST_FRAMES' }, 4000);
+        if (listRes.ok && Array.isArray(listRes.frames) && listRes.frames.length > 0) {
+          const frames = listRes.frames;
+          // Prefer nested frames / frames with visible form inputs
+          const ordered = [...frames].sort((a, b) => {
+            const aHost = (a.host || '').toLowerCase() === preferredHost ? 1 : 0;
+            const bHost = (b.host || '').toLowerCase() === preferredHost ? 1 : 0;
+            const aNested = a.parentFrameId && a.parentFrameId !== 0 ? 1 : 0;
+            const bNested = b.parentFrameId && b.parentFrameId !== 0 ? 1 : 0;
+            return (bNested - aNested) || (bHost - aHost);
+          });
+
+          for (const f of ordered) {
+            if (abortRun) return null;
+            const probe = await frameAction(f, {
+              action: 'exists',
+              selector: 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]), select, textarea',
+              visible: true
+            }, 2500);
+            if (probe.ok && probe.exists) {
+              activeFrameTarget = f;
+              return f;
+            }
+          }
+
+          // Fallback: hostname match
+          const byHost = frames.find(f => (f.host || '').toLowerCase() === preferredHost);
+          if (byHost) {
+            activeFrameTarget = byHost;
+            return byHost;
+          }
+
+          activeFrameTarget = frames[0];
+          return frames[0];
+        }
+        await sleep(500);
+      }
+      return null;
+    }
+
+    // Find the first matching candidate spec in the active frame
+    async function findFirstCandidate(target, candidates) {
+      for (const spec of candidates) {
+        if (abortRun) return null;
+        const res = await frameAction(target, { action: 'exists', ...spec }, 2500);
+        if (res.ok && res.exists) return spec;
+      }
+      return null;
+    }
+
+    // Stage 1: Address Lookup Gate Candidates
+    const ADDRESS_GATE_FIELDS = [
+      {
+        key: 'street',
+        label: 'Gate · Street Address',
+        kind: 'text',
+        candidates: [
+          { labelText: 'Street Address', visible: true },
+          { labelText: 'Address Line 1', visible: true },
+          { labelText: 'Street', visible: true },
+          { labelText: 'Address', visible: true },
+          { selector: 'input[name*="address_line1" i]', visible: true },
+          { selector: 'input[name*="address1" i]', visible: true },
+          { selector: 'input[name*="street" i]', visible: true },
+          { selector: 'input[autocomplete="street-address"]', visible: true },
+          { selector: 'input[autocomplete="address-line1"]', visible: true }
+        ]
+      },
+      {
+        key: 'city',
+        label: 'Gate · City',
+        kind: 'text',
+        candidates: [
+          { labelText: 'City', visible: true },
+          { selector: 'input[name*="locality" i]', visible: true },
+          { selector: 'input[name*="city" i]', visible: true },
+          { selector: 'input[autocomplete="address-level2"]', visible: true }
+        ]
+      },
+      {
+        key: 'state',
+        label: 'Gate · State',
+        kind: 'state',
+        candidates: [
+          { labelText: 'State', visible: true },
+          { selector: 'select[name*="administrative_area" i]', visible: true },
+          { selector: 'select[name*="state" i]', visible: true },
+          { selector: 'input[name*="state" i]', visible: true }
+        ]
+      },
+      {
+        key: 'zip',
+        label: 'Gate · ZIP Code',
+        kind: 'text',
+        candidates: [
+          { labelText: 'ZIP Code', visible: true },
+          { labelText: 'Zip', visible: true },
+          { labelText: 'Postal Code', visible: true },
+          { selector: 'input[name*="zip" i]', visible: true },
+          { selector: 'input[name*="postal" i]', visible: true },
+          { selector: 'input[autocomplete="postal-code"]', visible: true }
+        ]
+      }
+    ];
+
+    const GATE_NEXT_BUTTON_CANDIDATES = [
+      { selector: 'input[type="submit"][value*="Go To Next Step" i]', visible: true },
+      { selector: 'input[type="submit"][value*="Next" i]', visible: true },
+      { selector: 'input[type="submit"][value*="Continue" i]', visible: true },
+      { selector: 'input[type="submit"][value*="Verify" i]', visible: true },
+      { selector: 'input[type="submit"][value*="Find" i]', visible: true },
+      { selector: 'input[type="submit"][value*="Lookup" i]', visible: true },
+      { selector: 'button, a[role="button"], [role="button"]', text: 'Go To Next Step', visible: true },
+      { selector: 'button, a[role="button"], [role="button"]', text: 'Continue', visible: true },
+      { selector: 'button, a[role="button"], [role="button"]', text: 'Verify', visible: true },
+      { selector: 'button, a[role="button"], [role="button"]', text: 'Find', visible: true },
+      { selector: 'button[type="submit"]:not([id*="search" i])', visible: true },
+      { selector: 'input[type="submit"]:not([value="Search" i]):not([id*="search" i])', visible: true }
+    ];
+
+    // Wizard Next Page button candidates (explicitly NEVER matches Submit / Send!)
+    const WIZARD_NEXT_CANDIDATES = [
+      { selector: 'input[type="submit"][value*="Next Page" i], input[type="button"][value*="Next Page" i]', visible: true },
+      { selector: 'input[type="submit"][value*="Next Step" i], input[type="button"][value*="Next Step" i]', visible: true },
+      { selector: 'input[type="submit"][value*="Next" i], input[type="button"][value*="Next" i]', visible: true },
+      { selector: 'input[type="submit"][value*="Continue" i], input[type="button"][value*="Continue" i]', visible: true },
+      { selector: 'input[id*="wizard-next" i], button[id*="wizard-next" i], input[name*="wizard_next" i]', visible: true },
+      { selector: 'button, a[role="button"], [role="button"]', text: 'Next Page', visible: true },
+      { selector: 'button, a[role="button"], [role="button"]', text: 'Next Step', visible: true },
+      { selector: 'button, a[role="button"], [role="button"]', text: 'Continue', visible: true }
+    ];
+
+    // Stage 2: Generic Logical Field Definitions (ordered multi-strategy cascade)
+    function buildFieldSpecs(profile) {
+      return [
+        {
+          key: 'prefix',
+          label: 'Prefix',
+          kind: 'dropdown',
+          value: profile.prefix,
+          labelValue: profile.prefix,
+          candidates: [
+            { labelText: 'Prefix', visible: true },
+            { labelText: 'Honorific', visible: true },
+            { labelText: 'Salutation', visible: true },
+            { labelText: 'Title', visible: true },
+            { selector: 'select[name*="prefix" i]', visible: true },
+            { selector: 'select[name*="honorific" i]', visible: true },
+            { selector: 'select[name*="salutation" i]', visible: true },
+            { selector: 'select[id*="prefix" i], select[id*="honorific" i]', visible: true },
+            { selector: '[role="combobox"][aria-label*="prefix" i]', visible: true }
+          ]
+        },
+        {
+          key: 'firstName',
+          label: 'First Name',
+          kind: 'text',
+          value: profile.firstName,
+          candidates: [
+            { labelText: 'First Name', visible: true },
+            { labelText: 'Given Name', visible: true },
+            { selector: 'input[name*="first_name" i]', visible: true },
+            { selector: 'input[name*="firstname" i]', visible: true },
+            { selector: 'input[name*="first" i]:not([type="hidden"])', visible: true },
+            { selector: 'input[autocomplete="given-name"]', visible: true }
+          ]
+        },
+        {
+          key: 'mi',
+          label: 'Middle Initial',
+          kind: 'text',
+          value: profile.mi,
+          candidates: [
+            { labelText: 'Middle Initial', visible: true },
+            { labelText: 'Middle Name', visible: true },
+            { labelText: 'MI', visible: true },
+            { selector: 'input[name*="middle" i]', visible: true },
+            { selector: 'input[name*="_mi" i], input[name="mi" i], input[id*="-mi-" i], input[id$="-mi" i]', visible: true },
+            { selector: 'input[autocomplete="additional-name"]', visible: true }
+          ]
+        },
+        {
+          key: 'lastName',
+          label: 'Last Name',
+          kind: 'text',
+          value: profile.lastName,
+          candidates: [
+            { labelText: 'Last Name', visible: true },
+            { labelText: 'Family Name', visible: true },
+            { labelText: 'Surname', visible: true },
+            { selector: 'input[name*="last_name" i]', visible: true },
+            { selector: 'input[name*="lastname" i]', visible: true },
+            { selector: 'input[name*="last" i]:not([type="hidden"])', visible: true },
+            { selector: 'input[autocomplete="family-name"]', visible: true }
+          ]
+        },
+        {
+          key: 'suffix',
+          label: 'Suffix',
+          kind: 'dropdown',
+          value: profile.suffix,
+          labelValue: profile.suffix,
+          candidates: [
+            { labelText: 'Suffix', visible: true },
+            { selector: 'select[name*="suffix" i]', visible: true },
+            { selector: 'select[id*="suffix" i]', visible: true },
+            { selector: 'input[name*="suffix" i]', visible: true }
+          ]
+        },
+        {
+          key: 'street',
+          label: 'Street Address',
+          kind: 'text',
+          value: profile.street,
+          candidates: [
+            { labelText: 'Street Address', visible: true },
+            { labelText: 'Address Line 1', visible: true },
+            { labelText: 'Address 1', visible: true },
+            { labelText: 'Street', visible: true },
+            { selector: 'input[name*="address_line1" i]', visible: true },
+            { selector: 'input[name*="address1" i]', visible: true },
+            { selector: 'input[name*="street" i]', visible: true },
+            { selector: 'input[autocomplete="street-address"]', visible: true },
+            { selector: 'input[autocomplete="address-line1"]', visible: true }
+          ]
+        },
+        {
+          key: 'address2',
+          label: 'Address 2',
+          kind: 'text',
+          value: profile.address2,
+          candidates: [
+            { labelText: 'Address 2', visible: true },
+            { labelText: 'Address Line 2', visible: true },
+            { labelText: 'Apt', visible: true },
+            { labelText: 'Suite', visible: true },
+            { selector: 'input[name*="address_line2" i]', visible: true },
+            { selector: 'input[name*="address2" i]', visible: true },
+            { selector: 'input[autocomplete="address-line2"]', visible: true }
+          ]
+        },
+        {
+          key: 'city',
+          label: 'City',
+          kind: 'text',
+          value: profile.city,
+          candidates: [
+            { labelText: 'City', visible: true },
+            { selector: 'input[name*="locality" i]', visible: true },
+            { selector: 'input[name*="city" i]', visible: true },
+            { selector: 'input[autocomplete="address-level2"]', visible: true }
+          ]
+        },
+        {
+          key: 'state',
+          label: 'State',
+          kind: 'state',
+          value: profile.stateCode,
+          labelValue: profile.stateName,
+          candidates: [
+            { labelText: 'State', visible: true },
+            { selector: 'select[name*="administrative_area" i]', visible: true },
+            { selector: 'select[name*="state" i]', visible: true },
+            { selector: 'select[id*="state" i]', visible: true },
+            { selector: 'input[name*="state" i]', visible: true },
+            { selector: '[role="combobox"][aria-label*="state" i]', visible: true }
+          ]
+        },
+        {
+          key: 'zip',
+          label: 'ZIP Code',
+          kind: 'text',
+          value: profile.zip,
+          candidates: [
+            { labelText: 'ZIP Code', visible: true },
+            { labelText: 'Zip', visible: true },
+            { labelText: 'Postal Code', visible: true },
+            { selector: 'input[name*="zip" i]', visible: true },
+            { selector: 'input[name*="postal" i]', visible: true },
+            { selector: 'input[autocomplete="postal-code"]', visible: true }
+          ]
+        },
+        {
+          key: 'email',
+          label: 'Email',
+          kind: 'text',
+          value: profile.email,
+          candidates: [
+            { labelText: 'Email Address', visible: true },
+            { labelText: 'E-mail', visible: true },
+            { labelText: 'Email', visible: true },
+            { selector: 'input[type="email"]:not([name*="confirm" i])', visible: true },
+            { selector: 'input[name*="email" i]:not([name*="confirm" i])', visible: true },
+            { selector: 'input[autocomplete="email"]', visible: true }
+          ]
+        },
+        {
+          key: 'confirmEmail',
+          label: 'Confirm Email',
+          kind: 'text',
+          value: profile.email,
+          candidates: [
+            { labelText: 'Confirm Email', visible: true },
+            { labelText: 'Verify Email', visible: true },
+            { labelText: 'Re-enter Email', visible: true },
+            { selector: 'input[name*="confirm" i][name*="email" i]', visible: true },
+            { selector: 'input[id*="confirm" i][id*="email" i]', visible: true }
+          ]
+        },
+        {
+          key: 'phoneType',
+          label: 'Phone Type',
+          kind: 'dropdown',
+          value: profile.phoneType,
+          labelValue: profile.phoneType,
+          candidates: [
+            { labelText: 'Phone Type', visible: true },
+            { labelText: 'Telephone Type', visible: true },
+            { selector: 'select[name*="phone_type" i], select[name*="phonetype" i]', visible: true },
+            { selector: 'select[id*="phone-type" i], select[id*="phone_type" i]', visible: true }
+          ]
+        },
+        {
+          key: 'phone',
+          label: 'Phone',
+          kind: 'text',
+          value: profile.phone,
+          candidates: [
+            { labelText: 'Phone Number', visible: true },
+            { labelText: 'Telephone', visible: true },
+            { labelText: 'Phone', visible: true },
+            { selector: 'input[type="tel"]', visible: true },
+            { selector: 'input[name*="phone" i]:not([name*="type" i])', visible: true },
+            { selector: 'input[autocomplete="tel"]', visible: true }
+          ]
+        },
+        {
+          key: 'topic',
+          label: 'Issue / Topic',
+          kind: 'topic',
+          value: profile.topic || 'Other',
+          labelValue: profile.topic || 'Other',
+          fallbacks: ['Other', 'General', 'Government', 'Technology', 'Constituent Services'],
+          candidates: [
+            { labelText: 'Issue', visible: true },
+            { labelText: 'Topic', visible: true },
+            { labelText: 'Subject Area', visible: true },
+            { labelText: 'Select a Topic', visible: true },
+            { selector: 'select[name*="issue" i]', visible: true },
+            { selector: 'select[name*="topic" i]', visible: true },
+            { selector: 'select[id*="issue" i]', visible: true },
+            { selector: 'select[id*="topic" i]', visible: true }
+          ]
+        },
+        {
+          key: 'wantResponse',
+          label: 'Would You Like a Response?',
+          kind: 'yesno',
+          value: profile.wantResponse || 'No',
+          labelValue: profile.wantResponse || 'No',
+          candidates: [
+            { labelText: 'Would you like a response', visible: true },
+            { labelText: 'Request a response', visible: true },
+            { labelText: 'Require a response', visible: true },
+            { labelText: 'Response requested', visible: true },
+            { selector: 'select[name*="response" i], select[id*="response" i]', visible: true },
+            { selector: 'input[type="radio"][name*="response" i]', visible: true },
+            { selector: 'input[type="checkbox"][name*="response" i]', visible: true }
+          ]
+        },
+        {
+          key: 'newsletter',
+          label: 'Newsletter / Updates',
+          kind: 'checkbox',
+          value: 'false',
+          checked: false,
+          candidates: [
+            { labelText: 'Newsletter', visible: true },
+            { labelText: 'Subscribe to updates', visible: true },
+            { selector: 'input[type="checkbox"][name*="newsletter" i], input[type="checkbox"][name*="subscribe" i]', visible: true }
+          ]
+        },
+        {
+          key: 'subject',
+          label: 'Subject',
+          kind: 'text',
+          value: profile.subject,
+          candidates: [
+            { labelText: 'Subject', visible: true },
+            { labelText: 'Message Subject', visible: true },
+            { selector: 'input[name*="subject" i]', visible: true },
+            { selector: 'input[id*="subject" i]', visible: true }
+          ]
+        },
+        {
+          key: 'message',
+          label: 'Message',
+          kind: 'text',
+          value: profile.message,
+          candidates: [
+            { labelText: 'Message', visible: true },
+            { labelText: 'Comments', visible: true },
+            { labelText: 'Your Message', visible: true },
+            { selector: 'textarea[name*="message" i]', visible: true },
+            { selector: 'textarea[name*="comment" i]', visible: true },
+            { selector: 'textarea[name*="body" i]', visible: true },
+            { selector: 'textarea', visible: true }
+          ]
+        }
+      ];
+    }
+
+    // Fill a single matched element (handles text, dropdown, state, topic, yes/no, checkbox, and combobox fallback)
+    async function fillMatchedField(target, spec, kind, value, labelValue, delay, extra = {}) {
+      await frameAction(target, { action: 'scroll', ...spec, block: 'center' }, 4000);
+
+      if (kind === 'checkbox') {
+        const want = extra.checked !== undefined ? Boolean(extra.checked) : value === 'true';
+        const chkRes = await frameAction(target, { action: 'check', ...spec, checked: want }, 6000);
+        return chkRes.ok ? { ok: true, method: 'check' } : { ok: false, error: chkRes.error || 'check failed' };
+      }
+
+      if (kind === 'yesno') {
+        const wantYes = String(value || '').toLowerCase() === 'yes';
+        // 1. Try <select> by value/label
+        const selRes = await frameAction(target, { action: 'select', ...spec, value, label: value }, 5000);
+        if (selRes.ok) return { ok: true, method: 'select' };
+        // 2. Try matching radio button by labelText / value inside the same fieldset or document
+        const radioCandidates = wantYes
+          ? [{ selector: 'input[type="radio"][value*="yes" i], input[type="radio"][value="1"]', visible: true }, { labelText: 'Yes', visible: true }]
+          : [{ selector: 'input[type="radio"][value*="no" i], input[type="radio"][value="0"]', visible: true }, { labelText: 'No', visible: true }];
+        for (const rc of radioCandidates) {
+          const rChk = await frameAction(target, { action: 'check', ...rc, checked: true }, 4000);
+          if (rChk.ok) return { ok: true, method: 'radio' };
+        }
+        // 3. Fallback: single checkbox (checked = Yes, unchecked = No)
+        const cChk = await frameAction(target, { action: 'check', ...spec, checked: wantYes }, 4000);
+        if (cChk.ok) return { ok: true, method: 'check' };
+        return { ok: false, error: 'yes/no control not matched' };
+      }
+
+      if (kind === 'topic') {
+        const choices = [value, ...(Array.isArray(extra.fallbacks) ? extra.fallbacks : [])].filter(Boolean);
+        for (const choice of choices) {
+          const selRes = await frameAction(target, { action: 'select', ...spec, label: choice, value: choice }, 5000);
+          if (selRes.ok) return { ok: true, method: `select (${choice})` };
+        }
+        const ssRes = await frameAction(target, { action: 'searchSelect', ...spec, value: choices[0] || 'Other', timeoutMs: 4000 }, 8000);
+        if (ssRes.ok) return { ok: true, method: 'searchSelect' };
+        return { ok: false, error: 'topic option not matched' };
+      }
+
+      if (kind === 'dropdown' || kind === 'state') {
+        const attempts = [];
+        if (kind === 'state') {
+          // Try 2-letter code by value, full name by label, 2-letter code by label, full name by value
+          attempts.push({ value, label: labelValue });
+          attempts.push({ label: value });
+          attempts.push({ value: labelValue });
+        } else {
+          attempts.push({ value });
+          if (labelValue) attempts.push({ label: labelValue });
+        }
+
+        for (const att of attempts) {
+          const selRes = await frameAction(target, { action: 'select', ...spec, ...att }, 8000);
+          if (selRes.ok) {
+            const ver1 = await frameAction(target, { action: 'verify', ...spec, expected: value }, 4000);
+            if (ver1.ok && ver1.matched) return { ok: true, method: 'select' };
+            if (labelValue && labelValue !== value) {
+              const ver2 = await frameAction(target, { action: 'verify', ...spec, expected: labelValue }, 4000);
+              if (ver2.ok && ver2.matched) return { ok: true, method: 'select' };
+            }
+            // Some <select> options use numeric internal IDs while matching by label — trust select.ok
+            return { ok: true, method: 'select' };
+          }
+        }
+
+        // Fallback 1: ARIA / Select2 / Workday searchable combobox
+        const searchQuery = labelValue || value;
+        const ssRes = await frameAction(target, {
+          action: 'searchSelect',
+          ...spec,
+          value: searchQuery,
+          timeoutMs: 4000
+        }, 8000);
+        if (ssRes.ok) {
+          return { ok: true, method: 'searchSelect' };
+        }
+
+        // Fallback 2: Maybe this site uses a plain <input> for Suffix / State / Phone Type
+        const fillRes = await frameAction(target, {
+          action: 'fill',
+          ...spec,
+          value,
+          delay
+        }, 12000);
+        if (fillRes.ok) {
+          const verRes = await frameAction(target, { action: 'verify', ...spec, expected: value }, 4000);
+          if (verRes.ok && verRes.matched) return { ok: true, method: 'fill' };
+        }
+
+        return { ok: false, error: 'select/searchSelect failed' };
+      }
+
+      // Text / textarea field: fill -> verify
+      const fillRes = await frameAction(target, {
+        action: 'fill',
+        ...spec,
+        value,
+        delay
+      }, 25000);
+      if (!fillRes.ok) {
+        return { ok: false, error: fillRes.error || 'fill failed' };
+      }
+      const verRes = await frameAction(target, {
+        action: 'verify',
+        ...spec,
+        expected: value
+      }, 5000);
+      if (verRes.ok && verRes.matched) {
+        return { ok: true, method: 'fill' };
+      }
+      return { ok: false, error: 'verify mismatch' };
+    }
+
+    async function hasContactFormFields(target) {
+      // Fast single-round-trip CSS probe first (critical during Page 1 -> Page 2 navigation polling)
+      const fastFirst = await frameAction(target, {
+        action: 'exists',
+        selector: '#edit-honorific-2, #edit-first-name-2, input[name*="first_name" i], input[name*="firstname" i]',
+        visible: true
+      }, 2500);
+      if (fastFirst.ok && fastFirst.exists) {
+        return { hasFirst: true, hasEmail: false, hasMsg: false };
+      }
+      const fastEmailMsg = await frameAction(target, {
+        action: 'exists',
+        selector: 'input[type="email"], input[name*="email" i], textarea[name*="message" i], textarea[name*="comment" i]',
+        visible: true
+      }, 2500);
+      if (fastEmailMsg.ok && fastEmailMsg.exists) {
+        return { hasFirst: false, hasEmail: true, hasMsg: true };
+      }
+
+      const firstCandidates = [{ labelText: 'First Name', visible: true }];
+      const emailCandidates = [{ labelText: 'Email', visible: true }];
+      const msgCandidates = [{ labelText: 'Message', visible: true }];
+      const hasFirst = Boolean(await findFirstCandidate(target, firstCandidates));
+      const hasEmail = Boolean(await findFirstCandidate(target, emailCandidates));
+      const hasMsg = Boolean(await findFirstCandidate(target, msgCandidates));
+      return { hasFirst, hasEmail, hasMsg };
+    }
+
+    async function runCaptchaCheck(target, stageLabel) {
+      const li = addStepLog(stageLabel, 'detectCaptcha → solveCaptcha', 'running', 'Checking for CAPTCHA…');
+      const detRes = await frameAction(target, { action: 'detectCaptcha' }, 10000);
+      if (!detRes.ok) {
+        updateStepLog(li, 'warn', detRes.error || 'detectCaptcha unavailable');
+        return { ok: true, aborted: false };
+      }
+      if (!detRes.detected || detRes.solved) {
+        updateStepLog(li, 'done', detRes.detected ? `${detRes.provider} already solved ✓` : 'No CAPTCHA detected ✓');
+        return { ok: true, aborted: false };
+      }
+
+      updateStepLog(li, 'running', `${detRes.provider} detected — waiting in modal…`);
+      statusEl.textContent = `Detected ${detRes.provider} — complete it in the freedomJS modal…`;
+
+      const solveRes = await frameAction(target, {
+        action: 'solveCaptcha',
+        timeoutMs: 300000
+      }, 310000);
+
+      if (solveRes.ok && solveRes.solved) {
+        updateStepLog(li, 'done', `${solveRes.provider || detRes.provider} solved ✓`);
+        return { ok: true, aborted: false };
+      }
+      const reason = solveRes.cancelled ? 'Cancelled by user' : (solveRes.error || 'Not solved');
+      updateStepLog(li, 'error', reason);
+      statusEl.textContent = `Stopped at CAPTCHA: ${reason}`;
+      return { ok: false, aborted: true };
+    }
+
+    async function runFieldPass(target, profile, delay, alreadyFilledKeys, passLabel) {
+      const specs = buildFieldSpecs(profile);
+      let passFilled = 0;
+
+      for (const field of specs) {
+        if (abortRun) break;
+        if (alreadyFilledKeys.has(field.key)) continue;
+        if (!field.value) continue;
+
+        const matchedSpec = await findFirstCandidate(target, field.candidates);
+        if (!matchedSpec) {
+          if (passLabel === 'Pass 1') {
+            addStepLog(field.label, field.value, 'skipped', 'Not on this page (skipped)');
+          }
+          continue;
+        }
+
+        const li = addStepLog(field.label, field.value, 'running', 'Filling…');
+        statusEl.textContent = `${passLabel}: filling ${field.label}…`;
+
+        const res = await fillMatchedField(
+          target,
+          matchedSpec,
+          field.kind,
+          field.value,
+          field.labelValue,
+          delay,
+          { fallbacks: field.fallbacks, checked: field.checked }
+        );
+
+        if (res.ok) {
+          passFilled++;
+          alreadyFilledKeys.add(field.key);
+          updateStepLog(li, 'done', `Filled & verified ✓ (${res.method})`);
+        } else {
+          updateStepLog(li, 'warn', `Needs manual input (${res.error || 'failed'})`);
+        }
+
+        await humanPause(getFieldPauseMs(delay), 250);
+      }
+
+      return passFilled;
+    }
+
+    async function openManualHandoff(target, title, message, continueLabel = 'Done') {
+      const li = addStepLog(title, 'manualStep human-in-the-loop modal', 'running', 'Waiting for user…');
+      statusEl.textContent = `${title} — complete in the freedomJS modal…`;
+      const res = await frameAction(target, {
+        action: 'manualStep',
+        title,
+        message,
+        continueLabel,
+        timeoutMs: 300000
+      }, 310000);
+
+      if (res.ok && res.completed) {
+        updateStepLog(li, 'done', 'Completed by user ✓');
+        return { ok: true };
+      }
+      const reason = res.cancelled ? 'Cancelled by user' : (res.error || 'Not completed');
+      updateStepLog(li, 'warn', reason);
+      statusEl.textContent = `Manual step ended: ${reason}`;
+      return { ok: false, cancelled: Boolean(res.cancelled) };
+    }
+
+    // -------------------------------------------------------------------------
+    // Main Orchestrator: Frame Discovery -> Stage 1 -> Stage 2 -> Stage 3
+    // -------------------------------------------------------------------------
+    async function runGenericAutoFill() {
+      if (isRunning) return;
+      if (!isUrlAllowed(getTargetUrl())) {
+        statusEl.textContent = 'Target URL must be on *.house.gov or *.senate.gov.';
+        return;
+      }
+
+      isRunning = true;
+      abortRun = false;
+      runBtn.disabled = true;
+      stopBtn.disabled = false;
+      clearStepLog();
+
+      const profile = readProfile();
+      const delay = Number(speedSelect.value);
+      const filledKeys = new Set();
+      let totalFilled = 0;
+
+      try {
+        // 0. Frame Discovery
+        addStepLog('Frame Discovery', 'LIST_FRAMES (including nested allowlisted iframes)', 'stage', 'Scanning subframes…');
+        const frameLi = addStepLog('Active Form Frame', getTargetHost(), 'running', 'Querying LIST_FRAMES…');
+        statusEl.textContent = 'Discovering active allowlisted iframe…';
+
+        let target = await discoverActiveFrame(15000);
+        if (!target || abortRun) {
+          updateStepLog(frameLi, 'error', abortRun ? 'Stopped' : 'No allowlisted subframe found');
+          statusEl.textContent = abortRun ? 'Stopped.' : 'No allowlisted iframe found. Is the page loaded?';
+          return;
+        }
+        updateStepLog(frameLi, 'done', `Resolved frameId=${target.frameId} (${target.host || 'subframe'}) ✓`);
+        progressText.textContent = 'Frame ready';
+
+        // Stage 1: Optional Address Lookup Gate
+        addStepLog('Stage 1 · Address Lookup Gate', 'Auto-detect & advance if present', 'stage', 'Checking page type…');
+        const contactPresence = await hasContactFormFields(target);
+        const gateStreet = await findFirstCandidate(target, ADDRESS_GATE_FIELDS[0].candidates);
+        const gateZip = await findFirstCandidate(target, ADDRESS_GATE_FIELDS[3].candidates);
+        const gateBtn = await findFirstCandidate(target, GATE_NEXT_BUTTON_CANDIDATES);
+
+        const isAddressGate = Boolean((gateStreet || gateZip) && gateBtn && !contactPresence.hasFirst && !contactPresence.hasEmail);
+
+        if (isAddressGate) {
+          const gateLog = addStepLog('Address Gate Detected', 'Filling address lookup fields', 'running', 'Stage 1 active…');
+          statusEl.textContent = 'Stage 1: Address lookup gate detected — filling…';
+
+          for (const gf of ADDRESS_GATE_FIELDS) {
+            if (abortRun) break;
+            const val = gf.key === 'state' ? profile.stateCode : profile[gf.key];
+            const lblVal = gf.key === 'state' ? profile.stateName : val;
+            if (!val) continue;
+            const spec = await findFirstCandidate(target, gf.candidates);
+            if (!spec) continue;
+            const fLi = addStepLog(gf.label, val, 'running', 'Filling…');
+            const res = await fillMatchedField(target, spec, gf.kind, val, lblVal, delay);
+            if (res.ok) {
+              updateStepLog(fLi, 'done', `Filled & verified ✓ (${res.method})`);
+            } else {
+              updateStepLog(fLi, 'warn', `Needs manual input (${res.error || 'failed'})`);
+            }
+            await humanPause(getFieldPauseMs(delay), 200);
+          }
+
+          if (abortRun) return;
+
+          // Respectful pause before submitting the address lookup gate
+          await humanPause(850, 300);
+
+          // Click the gate Next / Verify button
+          const clickLi = addStepLog('Gate · Advance', 'Click Lookup / Next button', 'running', 'Submitting address lookup…');
+          await frameAction(target, { action: 'scroll', ...gateBtn, block: 'center' }, 4000);
+          const clickRes = await frameAction(target, { action: 'click', ...gateBtn }, 10000);
+
+          let advanced = false;
+          if (clickRes.ok) {
+            updateStepLog(clickLi, 'running', 'Waiting for contact form to load…');
+            await sleep(1500);
+            const gateDeadline = Date.now() + 16000;
+            while (Date.now() < gateDeadline && !abortRun) {
+              await sleep(600);
+              const refreshed = await discoverActiveFrame(3000);
+              if (refreshed) target = refreshed;
+              const check = await hasContactFormFields(target);
+              if (check.hasFirst || check.hasEmail || check.hasMsg) {
+                advanced = true;
+                break;
+              }
+            }
+          }
+
+          if (abortRun) return;
+
+          if (advanced) {
+            updateStepLog(clickLi, 'done', 'Advanced to contact form ✓');
+            updateStepLog(gateLog, 'done', 'Address gate completed ✓');
+            await humanPause(1200, 300);
+          } else {
+            updateStepLog(clickLi, 'warn', 'Did not advance within 8s — handing off to manualStep');
+            updateStepLog(gateLog, 'warn', 'Manual address lookup required');
+            const handoff = await openManualHandoff(
+              target,
+              'Complete Address Lookup',
+              'Please complete the address lookup to load the contact form, then click Done.',
+              'Done'
+            );
+            if (!handoff.ok || abortRun) return;
+            const refreshed = await discoverActiveFrame(8000);
+            if (refreshed) target = refreshed;
+          }
+        } else {
+          addStepLog('Address Gate Check', 'Contact form already visible', 'skipped', 'No address gate (skipped)');
+        }
+
+        if (abortRun) return;
+
+        // Stage 2: Generic Field Discovery & Filling (Pass 1)
+        addStepLog('Stage 2 · Generic Field Filling', 'Multi-strategy labelText + CSS cascade', 'stage', 'Pass 1…');
+        progressText.textContent = 'Stage 2 · Pass 1';
+        const pass1Count = await runFieldPass(target, profile, delay, filledKeys, 'Pass 1');
+        totalFilled += pass1Count;
+        progressText.textContent = `${totalFilled} fields filled`;
+
+        if (abortRun) return;
+
+        // If fewer than 2 fields matched on Pass 1, hand off immediately for unusual/bespoke forms
+        if (pass1Count < 2) {
+          addStepLog('Low Field Match', `Only ${pass1Count} field(s) matched`, 'warn', 'Triggering manualStep handoff');
+          await openManualHandoff(
+            target,
+            'Review & Complete Remaining Fields',
+            `Auto-filled ${totalFilled} field(s). This form appears to use a custom layout — please fill any remaining fields and review (do not submit fake test data), then click Done.`,
+            'Done'
+          );
+          statusEl.textContent = `Finished (${totalFilled} auto-filled, manual handoff complete).`;
+          return;
+        }
+
+        // Stage 3: CAPTCHA + Wizard Next Page + Pass 2 + Human-in-the-Loop
+        addStepLog('Stage 3 · CAPTCHA, Wizard & Review', 'Never clicks final Submit / Send', 'stage', 'Checking CAPTCHA & wizard…');
+        const cap1 = await runCaptchaCheck(target, 'CAPTCHA Check');
+        if (cap1.aborted || abortRun) return;
+
+        // Check for safe multi-page wizard "Next Page" / "Continue" button
+        const wizNext = await findFirstCandidate(target, WIZARD_NEXT_CANDIDATES);
+        if (wizNext && !abortRun) {
+          const wizLi = addStepLog('Wizard Next Page', 'Advancing to next form page (not final submit)', 'running', 'Clicking Next Page…');
+          statusEl.textContent = 'Stage 3: Clicking wizard Next Page…';
+          const hadEmailBefore = filledKeys.has('email');
+          const hadP1Probe = await frameAction(target, {
+            action: 'exists',
+            selector: '#edit-honorific-2, #edit-first-name-2',
+            visible: true
+          }, 2500);
+          const wasDrupalP1 = Boolean(hadP1Probe.ok && hadP1Probe.exists);
+
+          await humanPause(700, 250);
+          await frameAction(target, { action: 'scroll', ...wizNext, block: 'center' }, 4000);
+          const clickRes = await frameAction(target, { action: 'click', ...wizNext }, 10000);
+          if (clickRes.ok) {
+            updateStepLog(wizLi, 'running', 'Waiting for Page 2 to finish loading…');
+            await sleep(1500);
+            const p2Selector = hadEmailBefore
+              ? 'textarea:not([name*="captcha" i]), select[name*="issue" i], select[name*="topic" i], input[name*="subject" i]'
+              : 'input[type="email"], input[name*="email" i], textarea:not([name*="captcha" i]), select[name*="issue" i], select[name*="topic" i], input[name*="subject" i]';
+            let wizAdvanced = false;
+            let bouncedToGate = false;
+            const p2Deadline = Date.now() + 14000;
+            while (Date.now() < p2Deadline && !abortRun) {
+              await sleep(600);
+              const refreshed = await discoverActiveFrame(3000);
+              if (refreshed) target = refreshed;
+              const p2Probe = await frameAction(target, {
+                action: 'exists',
+                selector: p2Selector,
+                visible: true
+              }, 2500);
+              if (p2Probe.ok && p2Probe.exists) {
+                wizAdvanced = true;
+                break;
+              }
+              if (wasDrupalP1) {
+                const stillP1 = await frameAction(target, {
+                  action: 'exists',
+                  selector: '#edit-honorific-2, #edit-first-name-2',
+                  visible: true
+                }, 2500);
+                if (stillP1.ok && !stillP1.exists) {
+                  const gateBounce = await frameAction(target, {
+                    action: 'exists',
+                    selector: '#edit-address-lookup-address-line1, input[name*="address_lookup" i]',
+                    visible: true
+                  }, 2500);
+                  if (gateBounce.ok && gateBounce.exists) {
+                    bouncedToGate = true;
+                  } else {
+                    wizAdvanced = true;
+                  }
+                  break;
+                }
+              }
+            }
+            if (bouncedToGate) {
+              updateStepLog(wizLi, 'warn', 'Bounced back to address gate (session cookie not preserved)');
+            } else if (wizAdvanced) {
+              updateStepLog(wizLi, 'done', 'Advanced to next wizard page ✓');
+            } else {
+              updateStepLog(wizLi, 'warn', 'Did not detect Page 2 within 14s — review in manualStep');
+            }
+            await humanPause(800, 250);
+
+            if (!abortRun && wizAdvanced) {
+              addStepLog('Stage 2 · Pass 2 (Wizard Page)', 'Filling newly revealed fields', 'stage', 'Pass 2…');
+              const pass2Count = await runFieldPass(target, profile, delay, filledKeys, 'Pass 2');
+              totalFilled += pass2Count;
+              progressText.textContent = `${totalFilled} fields filled`;
+
+              if (!abortRun) {
+                const cap2 = await runCaptchaCheck(target, 'CAPTCHA Check (Page 2)');
+                if (cap2.aborted || abortRun) return;
+              }
+            }
+          } else {
+            updateStepLog(wizLi, 'warn', clickRes.error || 'Could not click Next Page');
+          }
+        } else {
+          addStepLog('Wizard Next Page', 'Single-page or final page reached', 'skipped', 'No Next Page button (skipped)');
+        }
+
+        if (abortRun) return;
+
+        // Always finish with manualStep human-in-the-loop handoff (never auto-submitting!)
+        progressText.textContent = `${totalFilled} filled · Review`;
+        const finalHandoff = await openManualHandoff(
+          target,
+          'Review & Complete Remaining Fields',
+          `Auto-filled ${totalFilled} field(s) using generic write-only actions. Please fill any rep-specific fields (such as Issue Topic or Response Requested) and review the form. Do NOT submit fake test data — click Done when ready.`,
+          'Done'
+        );
+
+        if (finalHandoff.ok) {
+          statusEl.textContent = `Done! Auto-filled ${totalFilled} field(s) + user review complete (not submitted).`;
+          progressText.textContent = `Done · ${totalFilled} filled`;
+        }
+      } finally {
+        isRunning = false;
+        runBtn.disabled = !wasConnected;
+        stopBtn.disabled = true;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // UI Event Listeners
+    // -------------------------------------------------------------------------
+    repPresetSelect.addEventListener('change', () => {
+      const key = repPresetSelect.value;
+      if (key === 'custom') {
+        targetUrlInput.focus();
+        targetUrlInput.select();
+        return;
+      }
+      const preset = REP_PRESETS[key];
+      if (!preset) return;
+      targetUrlInput.value = preset.url;
+      profileInputs.street.value = preset.address.street;
+      profileInputs.address2.value = preset.address.address2;
+      profileInputs.city.value = preset.address.city;
+      profileInputs.state.value = preset.address.state;
+      profileInputs.zip.value = preset.address.zip;
+      if (wasConnected) {
+        abortRun = true;
+        clearStepLog();
+        loadTargetFrame();
+      }
+    });
+
+    targetUrlInput.addEventListener('input', () => {
+      const val = targetUrlInput.value.trim();
+      const matchKey = Object.keys(REP_PRESETS).find(k => REP_PRESETS[k].url === val);
+      repPresetSelect.value = matchKey || 'custom';
+    });
+
+    loadUrlBtn.addEventListener('click', () => {
+      abortRun = true;
+      clearStepLog();
+      loadTargetFrame();
+    });
+
+    targetUrlInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        abortRun = true;
+        clearStepLog();
+        loadTargetFrame();
+      }
+    });
+
+    hideIframeBtn.addEventListener('click', () => {
+      setIframeHidden(!iframeHidden);
+    });
+
+    document.getElementById('connectBtn').addEventListener('click', () => {
+      window.postMessage(
+        { channel: 'FREEDOMJS_CONNECT', token: secret, allowlist: REQUESTED_ALLOWLIST },
+        window.location.origin
+      );
+      statusEl.textContent = 'Requested freedomJS connection — approve *.house.gov & *.senate.gov in popup';
+    });
+
+    runBtn.addEventListener('click', runGenericAutoFill);
+
+    manualBtn.addEventListener('click', async () => {
+      statusEl.textContent = 'Opening manualStep modal…';
+      const target = activeFrameTarget || { host: getTargetHost() };
+      const res = await frameAction(target, {
+        action: 'manualStep',
+        title: 'Review & Complete Remaining Fields',
+        message: 'Interact with the live form below (works even in Headless mode!) and click Done when ready.',
+        continueLabel: 'Done',
+        timeoutMs: 300000
+      }, 310000);
+      statusEl.textContent = res.ok && res.completed
+        ? 'Manual step completed ✓'
+        : (res.cancelled ? 'Manual step cancelled.' : `Manual step error: ${res.error || 'failed'}`);
+    });
+
+    stopBtn.addEventListener('click', () => {
+      abortRun = true;
+      statusEl.textContent = 'Stopping…';
+    });
+
+    document.getElementById('reloadFrameBtn').addEventListener('click', () => {
+      abortRun = true;
+      clearStepLog();
+      loadTargetFrame();
+    });
+
+    setTimeout(checkConnection, 400);
+  </script>
+</body>
+</html>

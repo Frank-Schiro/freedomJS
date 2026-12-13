@@ -46,6 +46,7 @@ def main():
     firefox_zip = build_target(
         "firefox",
         {
+            "permissions": [*BASE_MANIFEST["permissions"], "webRequestBlocking"],
             "background": {
                 "scripts": ["background.js"]
             },

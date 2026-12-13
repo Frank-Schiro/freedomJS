@@ -12,6 +12,9 @@ const DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-
 
 let lastConnectByOrigin = {};
 let openApprovalWindowId = null;
+let activeAllowlistCache = []; // flat list of normalized domains from active sites (non-empty allowlists)
+let activeAllowlistLoaded = false;
+const cookieRewriteInFlight = new Set();
 
 function configFingerprint(token, allowlist) {
   return JSON.stringify({
@@ -135,6 +138,12 @@ async function syncActiveSites() {
   const sites = await getSites();
   const now = Date.now();
   const active = Object.values(sites).filter(s => isSiteActive(s, now));
+
+  // Refresh allowlist cache for SameSite cookie relaxation (only domains explicitly allowlisted)
+  activeAllowlistCache = [...new Set(
+    active.flatMap(s => (Array.isArray(s.allowlist) ? s.allowlist : []))
+  )];
+  activeAllowlistLoaded = true;
 
   // 1. Per-site scoped header-stripping rules
   const existingRules = await ext.declarativeNetRequest.getDynamicRules();
@@ -1999,3 +2008,315 @@ ext.alarms.onAlarm.addListener(alarm => {
     syncActiveSites();
   }
 });
+
+// Allowlist-scoped SameSite=None relaxation for cross-origin iframe form sessions
+// (e.g. Drupal EVO evo_address_auth cookies set with SameSite=Strict).
+// See ADR-08 (docs/adrs/adr-08-cross-origin-iframe-cookie-management.md).
+// Never returns or exposes any cookie values to web pages (ADR-02).
+async function ensureAllowlistCache() {
+  if (activeAllowlistLoaded) return activeAllowlistCache;
+  try {
+    const sites = await getSites();
+    const now = Date.now();
+    const active = Object.values(sites).filter(s => isSiteActive(s, now));
+    activeAllowlistCache = [...new Set(
+      active.flatMap(s => (Array.isArray(s.allowlist) ? s.allowlist : []))
+    )];
+    activeAllowlistLoaded = true;
+  } catch (_) {}
+  return activeAllowlistCache;
+}
+
+function parseSetCookieHeader(rawHeader) {
+  if (!rawHeader || typeof rawHeader !== 'string') return null;
+  const parts = rawHeader.split(';').map(p => p.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+  const eqIdx = parts[0].indexOf('=');
+  if (eqIdx <= 0) return null;
+  const name = parts[0].slice(0, eqIdx).trim();
+  const value = parts[0].slice(eqIdx + 1).trim();
+  if (!name) return null;
+
+  const parsed = {
+    name,
+    value,
+    path: '/',
+    domain: null,
+    secure: false,
+    httpOnly: false,
+    partitioned: false,
+    sameSite: 'lax',
+    expirationDate: null,
+    parts
+  };
+
+  for (let i = 1; i < parts.length; i++) {
+    const seg = parts[i];
+    const eq = seg.indexOf('=');
+    const k = (eq === -1 ? seg : seg.slice(0, eq)).trim().toLowerCase();
+    const v = eq === -1 ? '' : seg.slice(eq + 1).trim();
+    if (k === 'path' && v) parsed.path = v;
+    else if (k === 'domain' && v) parsed.domain = v;
+    else if (k === 'secure') parsed.secure = true;
+    else if (k === 'httponly') parsed.httpOnly = true;
+    else if (k === 'partitioned') parsed.partitioned = true;
+    else if (k === 'samesite' && v) parsed.sameSite = v.toLowerCase();
+    else if (k === 'max-age') {
+      const secs = Number(v);
+      if (!Number.isNaN(secs)) parsed.expirationDate = Math.floor(Date.now() / 1000) + secs;
+    } else if (k === 'expires' && v && parsed.expirationDate == null) {
+      const ts = Date.parse(v);
+      if (!Number.isNaN(ts)) parsed.expirationDate = Math.floor(ts / 1000);
+    }
+  }
+  return parsed;
+}
+
+function splitSetCookieHeaderValue(rawValue) {
+  if (!rawValue || typeof rawValue !== 'string') return [];
+  // Firefox webRequest.onHeadersReceived can concatenate multiple Set-Cookie headers with '\n'
+  return rawValue.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+}
+
+function rewriteSingleSetCookieLine(rawLine, reqHost) {
+  const c = parseSetCookieHeader(rawLine);
+  if (!c) return null;
+  // Skip deletions (expired / Max-Age <= 0)
+  if (typeof c.expirationDate === 'number' && c.expirationDate <= Math.floor(Date.now() / 1000)) return null;
+  if (c.sameSite === 'none' && c.secure) return null;
+
+  const cleanDomain = (c.domain ? c.domain.replace(/^\./, '') : reqHost).toLowerCase();
+  if (!isTargetAllowed(`https://${cleanDomain}/`, activeAllowlistCache)) return null;
+
+  const keptAttrs = c.parts.slice(1).filter(seg => {
+    const eq = seg.indexOf('=');
+    const k = (eq === -1 ? seg : seg.slice(0, eq)).trim().toLowerCase();
+    return k !== 'samesite' && k !== 'secure';
+  });
+  return [c.parts[0], ...keptAttrs, 'Secure', 'SameSite=None'].join('; ');
+}
+
+function isAllowlistedIframeCookieRequest(details) {
+  if (!details || !details.url || !Array.isArray(details.responseHeaders)) return false;
+  if (typeof details.tabId === 'number' && details.tabId < 0) return false;
+  // Only touch sub_frame responses or XHRs originating inside an iframe (frameId > 0)
+  if (details.type === 'xmlhttprequest' && !(typeof details.frameId === 'number' && details.frameId > 0)) {
+    return false;
+  }
+  return true;
+}
+
+// Firefox MV3 blocking path: synchronously rewrites allowlisted iframe Set-Cookie headers in-flight
+// before 302 redirects or cookie jar writes, letting Firefox natively handle cookieStoreId & dFPI partitioning.
+async function rewriteAllowlistedIframeCookieHeaders(details) {
+  if (!isAllowlistedIframeCookieRequest(details)) return {};
+  await ensureAllowlistCache();
+  if (activeAllowlistCache.length === 0) return {};
+  if (!isTargetAllowed(details.url, activeAllowlistCache)) return {};
+
+  let reqUrl;
+  try { reqUrl = new URL(details.url); } catch (_) { return {}; }
+  if (reqUrl.protocol !== 'https:') return {};
+
+  let modified = false;
+  const responseHeaders = details.responseHeaders.flatMap(h => {
+    if (!h || !h.name || h.name.toLowerCase() !== 'set-cookie' || !h.value) return [h];
+    const lines = splitSetCookieHeaderValue(h.value);
+    if (lines.length === 0) return [h];
+    let headerChanged = false;
+    const outLines = lines.map(line => {
+      const rewritten = rewriteSingleSetCookieLine(line, reqUrl.hostname);
+      if (rewritten) {
+        headerChanged = true;
+        return rewritten;
+      }
+      return line;
+    });
+    if (!headerChanged) return [h];
+    modified = true;
+    // Emit each Set-Cookie as its own header object (Firefox expects separate entries, not '\n'-joined)
+    return outLines.map(value => ({ name: h.name, value }));
+  });
+
+  return modified ? { responseHeaders } : {};
+}
+
+function buildTopLevelSiteCandidates(urlStr) {
+  try {
+    const tu = new URL(urlStr);
+    if (tu.protocol !== 'http:' && tu.protocol !== 'https:') return [];
+    const host = tu.hostname.toLowerCase();
+    const candidates = [`${tu.protocol}//${host}`];
+    // For subdomain hosts (e.g. app.example.com), also include eTLD+1 fallback (https://example.com)
+    if (host !== 'localhost' && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) && !host.includes(':')) {
+      const labels = host.split('.');
+      if (labels.length > 2) {
+        candidates.push(`${tu.protocol}//${labels.slice(-2).join('.')}`);
+      }
+    }
+    return candidates;
+  } catch (_) {
+    return [];
+  }
+}
+
+async function setPartitionedCookie(setDetails, topLevelCandidates) {
+  for (const topLevelSite of topLevelCandidates) {
+    // Chrome 130+ CHIPS requires hasCrossSiteAncestor: true for cross-site iframes
+    try {
+      const res = await ext.cookies.set({
+        ...setDetails,
+        partitionKey: { topLevelSite, hasCrossSiteAncestor: true }
+      });
+      if (res) return;
+    } catch (_) {}
+    // Firefox dFPI / older Chrome expects { topLevelSite } without unknown properties
+    try {
+      const res = await ext.cookies.set({
+        ...setDetails,
+        partitionKey: { topLevelSite }
+      });
+      if (res) return;
+    } catch (_) {}
+  }
+}
+
+// Chrome MV3 observational path (and fallback if blocking webRequest is unavailable)
+async function persistAllowlistedIframeCookies(details) {
+  if (!isAllowlistedIframeCookieRequest(details)) return;
+  await ensureAllowlistCache();
+  if (activeAllowlistCache.length === 0) return;
+  if (!isTargetAllowed(details.url, activeAllowlistCache)) return;
+
+  let reqUrl;
+  try { reqUrl = new URL(details.url); } catch (_) { return; }
+  if (reqUrl.protocol !== 'https:') return;
+
+  // Derive top-level URL & storeId (prefer synchronous frameAncestors over async tabs.get)
+  let topUrlStr = null;
+  let storeId = details.cookieStoreId || null;
+  if (Array.isArray(details.frameAncestors) && details.frameAncestors.length > 0) {
+    topUrlStr = details.frameAncestors[details.frameAncestors.length - 1]?.url || null;
+  }
+  if ((!topUrlStr || !storeId) && typeof details.tabId === 'number' && details.tabId >= 0) {
+    try {
+      const tab = await ext.tabs.get(details.tabId);
+      if (tab) {
+        if (!topUrlStr && tab.url) topUrlStr = tab.url;
+        if (!storeId && tab.cookieStoreId) storeId = tab.cookieStoreId;
+      }
+    } catch (_) {}
+  }
+  const topLevelCandidates = topUrlStr ? buildTopLevelSiteCandidates(topUrlStr) : [];
+
+  for (const h of details.responseHeaders) {
+    if (!h || !h.name || h.name.toLowerCase() !== 'set-cookie' || !h.value) continue;
+    const lines = splitSetCookieHeaderValue(h.value);
+    for (const line of lines) {
+      const c = parseSetCookieHeader(line);
+      if (!c) continue;
+      // Skip deletions (expired / Max-Age <= 0)
+      if (typeof c.expirationDate === 'number' && c.expirationDate <= Math.floor(Date.now() / 1000)) continue;
+      if (c.sameSite === 'none' && c.secure && c.partitioned) continue;
+
+      const cleanDomain = (c.domain ? c.domain.replace(/^\./, '') : reqUrl.hostname).toLowerCase();
+      if (!isTargetAllowed(`https://${cleanDomain}/`, activeAllowlistCache)) continue;
+
+      try {
+        const setDetails = {
+          url: `https://${cleanDomain}${c.path}`,
+          name: c.name,
+          value: c.value,
+          path: c.path,
+          secure: true,
+          httpOnly: c.httpOnly,
+          sameSite: 'no_restriction'
+        };
+        if (c.domain) setDetails.domain = c.domain;
+        if (typeof c.expirationDate === 'number') setDetails.expirationDate = c.expirationDate;
+        if (storeId) setDetails.storeId = storeId;
+
+        // 1. Unpartitioned jar (Chrome standard third-party contexts)
+        await ext.cookies.set(setDetails).catch(() => {});
+        // 2. Partitioned jar (Chrome CHIPS / 3PC-blocked & Firefox dFPI)
+        if (topLevelCandidates.length > 0) {
+          await setPartitionedCookie(setDetails, topLevelCandidates);
+        }
+      } catch (_) {
+        // Ignore cookies the browser refuses to set
+      }
+    }
+  }
+}
+
+if (ext.webRequest?.onHeadersReceived) {
+  const filter = { urls: ['https://*/*'], types: ['sub_frame', 'xmlhttprequest'] };
+  const isFirefox = typeof globalThis.browser !== 'undefined' && Boolean(globalThis.browser?.runtime?.getBrowserInfo);
+  let blockingRegistered = false;
+
+  if (isFirefox) {
+    try {
+      ext.webRequest.onHeadersReceived.addListener(
+        rewriteAllowlistedIframeCookieHeaders,
+        filter,
+        ['blocking', 'responseHeaders']
+      );
+      blockingRegistered = true;
+    } catch (_) {
+      blockingRegistered = false;
+    }
+  }
+
+  if (!blockingRegistered) {
+    const listener = details => {
+      persistAllowlistedIframeCookies(details).catch(() => {});
+    };
+    try {
+      ext.webRequest.onHeadersReceived.addListener(listener, filter, ['responseHeaders', 'extraHeaders']);
+    } catch (_) {
+      ext.webRequest.onHeadersReceived.addListener(listener, filter, ['responseHeaders']);
+    }
+  }
+}
+
+// Secondary fallback for cookies that DO enter the jar (e.g. document.cookie or first-party -> iframe reuse)
+ext.cookies?.onChanged?.addListener(async changeInfo => {
+  if (!changeInfo || changeInfo.removed || changeInfo.cause !== 'explicit') return;
+  const c = changeInfo.cookie;
+  if (!c || (c.sameSite === 'no_restriction' && c.secure)) return;
+
+  await ensureAllowlistCache();
+  if (activeAllowlistCache.length === 0) return;
+
+  const cleanDomain = String(c.domain || '').replace(/^\./, '').toLowerCase();
+  if (!cleanDomain || !isTargetAllowed(`https://${cleanDomain}/`, activeAllowlistCache)) return;
+
+  const partKeyStr = c.partitionKey ? JSON.stringify(c.partitionKey) : '';
+  const key = `jar|${c.storeId || ''}|${partKeyStr}|${cleanDomain}|${c.path || '/'}|${c.name}`;
+  if (cookieRewriteInFlight.has(key)) return;
+  cookieRewriteInFlight.add(key);
+
+  try {
+    const details = {
+      url: `https://${cleanDomain}${c.path || '/'}`,
+      name: c.name,
+      value: c.value,
+      path: c.path || '/',
+      secure: true,
+      httpOnly: Boolean(c.httpOnly),
+      sameSite: 'no_restriction'
+    };
+    if (!c.hostOnly && c.domain) details.domain = c.domain;
+    if (typeof c.expirationDate === 'number') details.expirationDate = c.expirationDate;
+    if (c.storeId) details.storeId = c.storeId;
+    if (c.partitionKey) details.partitionKey = c.partitionKey;
+    await ext.cookies.set(details);
+  } catch (_) {
+    // Ignore cookies the browser refuses to rewrite
+  } finally {
+    setTimeout(() => cookieRewriteInFlight.delete(key), 500);
+  }
+});
+
+// Warm allowlist cache on background startup
+ensureAllowlistCache().catch(() => {});

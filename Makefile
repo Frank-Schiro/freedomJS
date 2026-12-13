@@ -2,7 +2,7 @@ VENV := .venv
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 
-.PHONY: install build clean
+.PHONY: install build clean test-cookies
 
 install:
 	python3 -m venv $(VENV)
@@ -18,3 +18,6 @@ build:
 
 clean:
 	rm -rf dist $(VENV)
+
+test-cookies:
+	python3 examples/cookie-test-server.py
