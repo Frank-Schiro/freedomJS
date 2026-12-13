@@ -13,6 +13,39 @@ const DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-
 let lastConnectByOrigin = {};
 let openApprovalWindowId = null;
 
+function configFingerprint(token, allowlist) {
+  return JSON.stringify({
+    t: String(token || '').trim(),
+    a: [...(Array.isArray(allowlist) ? allowlist : [])].sort()
+  });
+}
+
+async function getDismissedMap() {
+  const data = await ext.storage.local.get('dismissedAutoDetect');
+  return data.dismissedAutoDetect || {};
+}
+
+async function markAutoDetectDismissed(origin, fp) {
+  if (!origin || !fp) return;
+  const map = await getDismissedMap();
+  map[origin] = { fp, at: Date.now() };
+  await ext.storage.local.set({ dismissedAutoDetect: map }).catch(() => {});
+}
+
+async function clearAutoDetectDismissed(origin) {
+  if (!origin) return;
+  const map = await getDismissedMap();
+  if (origin in map) {
+    delete map[origin];
+    await ext.storage.local.set({ dismissedAutoDetect: map }).catch(() => {});
+  }
+}
+
+async function isAutoDetectDismissed(origin, fp) {
+  const map = await getDismissedMap();
+  return Boolean(map[origin] && map[origin].fp === fp);
+}
+
 async function getSites() {
   const data = await ext.storage.local.get('sites');
   return data.sites || {};
@@ -202,6 +235,7 @@ async function registerSite({ origin: rawOrigin, token: rawToken, allowlist: raw
   const pending = pendingData.pendingConnect;
 
   await saveSites(sites);
+  await clearAutoDetectDismissed(info.origin);
   await ext.storage.local.remove('pendingConnect').catch(() => {});
   await syncActiveSites();
   await injectBridgeIntoOpenTabs(info.origin);
@@ -260,6 +294,7 @@ async function removeSite(origin) {
   const sites = await getSites();
   delete sites[origin];
   await saveSites(sites);
+  await clearAutoDetectDismissed(origin);
   await syncActiveSites();
   return { ok: true, sites };
 }
@@ -331,26 +366,10 @@ async function probeTabConfig(tabId) {
   }
 }
 
-async function handleConnectRequest(msg, sender) {
-  if (!sender.tab || !sender.url) {
-    return { ok: false, error: 'Invalid sender' };
-  }
-  const url = new URL(sender.url);
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    return { ok: false, error: 'Unsupported origin' };
-  }
-  const origin = url.origin;
+async function openApprovalModal({ origin, token, allowlist, tabId, source = 'connect' }) {
   const now = Date.now();
-  if (lastConnectByOrigin[origin] && now - lastConnectByOrigin[origin] < CONNECT_COOLDOWN_MS) {
-    return { ok: false, error: 'Please wait a moment before requesting again' };
-  }
-  lastConnectByOrigin[origin] = now;
-
-  const token = typeof msg.token === 'string' ? msg.token.trim() : '';
-  const allowlist = normalizeAllowlist(msg.allowlist);
-
   await ext.storage.local.set({
-    pendingConnect: { origin, token, allowlist, tabId: sender.tab.id, createdAt: now }
+    pendingConnect: { origin, token, allowlist, tabId, source, createdAt: now }
   });
 
   const popupUrl = ext.runtime.getURL(`popup.html?pending=1&t=${now}`);
@@ -375,6 +394,82 @@ async function handleConnectRequest(msg, sender) {
   });
   openApprovalWindowId = win?.id ?? null;
   return { ok: true, opened: true };
+}
+
+async function handleConnectRequest(msg, sender) {
+  if (!sender.tab || !sender.url) {
+    return { ok: false, error: 'Invalid sender' };
+  }
+  const url = new URL(sender.url);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return { ok: false, error: 'Unsupported origin' };
+  }
+  const origin = url.origin;
+  const now = Date.now();
+  if (lastConnectByOrigin[origin] && now - lastConnectByOrigin[origin] < CONNECT_COOLDOWN_MS) {
+    return { ok: false, error: 'Please wait a moment before requesting again' };
+  }
+  lastConnectByOrigin[origin] = now;
+
+  const token = typeof msg.token === 'string' ? msg.token.trim() : '';
+  const allowlist = normalizeAllowlist(msg.allowlist);
+  await clearAutoDetectDismissed(origin);
+
+  return openApprovalModal({ origin, token, allowlist, tabId: sender.tab.id, source: 'connect' });
+}
+
+async function autoProbeAndNotify(tabId, urlStr) {
+  if (!urlStr || !/^https?:\/\//i.test(urlStr)) return;
+  let origin;
+  try {
+    origin = new URL(urlStr).origin;
+  } catch (_) {
+    return;
+  }
+
+  let tab;
+  try {
+    tab = await ext.tabs.get(tabId);
+  } catch (_) {
+    return;
+  }
+  if (!tab || !tab.active) return;
+
+  const probed = await probeTabConfig(tabId);
+  if (!probed || !probed.found) return;
+
+  const token = typeof probed.token === 'string' ? probed.token.trim() : '';
+  if (!token) return;
+
+  let allowlist = [];
+  try {
+    allowlist = normalizeAllowlist(probed.allowlist);
+  } catch (_) {
+    return;
+  }
+
+  const fp = configFingerprint(token, allowlist);
+  const sites = await getSites();
+  const existing = sites[origin];
+  if (existing && configFingerprint(existing.token, existing.allowlist) === fp) {
+    if (isSiteActive(existing) || existing.disabled) return;
+  }
+
+  if (await isAutoDetectDismissed(origin, fp)) return;
+
+  const now = Date.now();
+  if (lastConnectByOrigin[origin] && now - lastConnectByOrigin[origin] < CONNECT_COOLDOWN_MS) {
+    return;
+  }
+  lastConnectByOrigin[origin] = now;
+
+  await openApprovalModal({
+    origin,
+    token,
+    allowlist,
+    tabId,
+    source: probed.source || 'auto'
+  });
 }
 
 // Executed inside the target iframe's isolated world.
@@ -927,6 +1022,13 @@ async function handleMessage(msg, sender) {
     return handleConnectRequest(msg, sender);
   }
 
+  if (msg.channel === 'FREEDOMJS_CONFIG_READY') {
+    if (sender.tab?.id != null && sender.url) {
+      await autoProbeAndNotify(sender.tab.id, sender.url);
+    }
+    return { ok: true };
+  }
+
   // Popup-only messages (must come from this extension's own pages, never a web page)
   const extPrefix = ext.runtime.getURL('');
   if (!sender.url || !sender.url.startsWith(extPrefix)) {
@@ -956,6 +1058,9 @@ async function handleMessage(msg, sender) {
     const data = await ext.storage.local.get('pendingConnect');
     const p = data.pendingConnect;
     await ext.storage.local.remove('pendingConnect').catch(() => {});
+    if (p && p.origin) {
+      await markAutoDetectDismissed(p.origin, configFingerprint(p.token, p.allowlist));
+    }
     if (p && typeof p.tabId === 'number') {
       ext.tabs.sendMessage(p.tabId, { channel: 'FREEDOMJS_CONNECT_COMPLETE', approved: false }).catch(() => {});
     }
@@ -997,8 +1102,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true;
 });
 
-ext.windows?.onRemoved?.addListener(winId => {
-  if (winId === openApprovalWindowId) openApprovalWindowId = null;
+ext.windows?.onRemoved?.addListener(async winId => {
+  if (winId === openApprovalWindowId) {
+    openApprovalWindowId = null;
+    try {
+      const data = await ext.storage.local.get('pendingConnect');
+      const p = data.pendingConnect;
+      if (p && p.origin) {
+        await markAutoDetectDismissed(p.origin, configFingerprint(p.token, p.allowlist));
+        await ext.storage.local.remove('pendingConnect').catch(() => {});
+        if (typeof p.tabId === 'number') {
+          ext.tabs.sendMessage(p.tabId, { channel: 'FREEDOMJS_CONNECT_COMPLETE', approved: false }).catch(() => {});
+        }
+      }
+    } catch (_) {}
+  }
+});
+
+ext.webNavigation?.onCompleted?.addListener(details => {
+  if (details.frameId !== 0) return;
+  autoProbeAndNotify(details.tabId, details.url).catch(() => {});
 });
 
 ext.runtime.onInstalled.addListener(async () => {

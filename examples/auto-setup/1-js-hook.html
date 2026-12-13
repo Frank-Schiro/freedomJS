@@ -26,7 +26,7 @@
     <a href="index.html">&larr; All 4</a>
     <strong>Method A: <code>window.freedomJSConfig()</code></strong>
     <span id="connBadge" class="badge off">Not Connected</span>
-    <span class="hint">Click the <strong>freedomJS</strong> toolbar icon &rarr; auto-fills token + <code>google.com</code>.</span>
+    <span class="hint">Auto-detected on page load &rarr; approval popup opens automatically (or click the <strong>freedomJS</strong> icon).</span>
     <button id="pingBtn" class="secondary">Check</button>
     <button id="reloadBtn" class="secondary">Reload Iframe</button>
     <input id="queryInput" type="text" value="Method A JS hook works!">
@@ -56,6 +56,13 @@
     window.addEventListener('message', e => {
       if (e.source !== window || !e.data) return;
       if (e.data.channel === 'FREEDOMJS_READY') { checkConnection(); return; }
+      if (e.data.channel === 'FREEDOMJS_CONNECT_COMPLETE') {
+        statusEl.textContent = e.data.approved ? 'Approved! Reloading Google iframe…' : 'Connection declined';
+        if (e.data.approved) {
+          checkConnection();
+        }
+        return;
+      }
       if (e.data.channel === 'FREEDOMJS_RES' && pending.has(e.data.id)) {
         const { resolve, timer } = pending.get(e.data.id);
         clearTimeout(timer);

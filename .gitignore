@@ -1,6 +1,7 @@
 dist/
 .venv/
 assets/
+artifacts/
 __pycache__/
 *.pyc
 .DS_Store

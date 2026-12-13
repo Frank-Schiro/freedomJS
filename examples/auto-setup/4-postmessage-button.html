@@ -52,6 +52,7 @@
 
     let seq = 0;
     const pending = new Map();
+    let connectWaitTimer = null;
 
     window.addEventListener('message', e => {
       if (e.source !== window || !e.data) return;
@@ -65,11 +66,15 @@
         checkConnection();
         return;
       }
-      if (msg.channel === 'FREEDOMJS_CONNECT_RES' && !msg.ok) {
-        statusEl.textContent = `Connect blocked: ${msg.error}`;
+      if (msg.channel === 'FREEDOMJS_CONNECT_RES') {
+        clearTimeout(connectWaitTimer);
+        statusEl.textContent = msg.ok
+          ? 'Approval popup opened…'
+          : `Connect blocked: ${msg.error}`;
         return;
       }
       if (msg.channel === 'FREEDOMJS_CONNECT_COMPLETE') {
+        clearTimeout(connectWaitTimer);
         statusEl.textContent = msg.approved ? 'Approved! Reloading Google iframe…' : 'Connection declined';
         if (msg.approved) {
           checkConnection();
@@ -110,12 +115,20 @@
 
     // Method D: Programmatic FREEDOMJS_CONNECT inside a real user click
     document.getElementById('connectBtn').addEventListener('click', () => {
+      if (location.protocol === 'file:') {
+        statusEl.textContent = 'Serve over http://localhost (file:// is not supported)';
+        return;
+      }
+      clearTimeout(connectWaitTimer);
       const allowlist = allowInput.value.split(/[\s,;]+/).filter(Boolean);
       window.postMessage(
         { channel: 'FREEDOMJS_CONNECT', token: TOKEN, allowlist },
         location.origin
       );
-      statusEl.textContent = 'Approval popup opened…';
+      statusEl.textContent = 'Requesting approval popup…';
+      connectWaitTimer = setTimeout(() => {
+        statusEl.textContent = 'No response from freedomJS — make sure the extension is enabled and refresh this page';
+      }, 1000);
     });
 
     document.getElementById('reloadBtn').addEventListener('click', () => { frame.src = 'https://www.google.com/?t=' + Date.now(); });

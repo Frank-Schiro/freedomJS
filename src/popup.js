@@ -333,11 +333,18 @@ declineBtn.addEventListener('click', async () => {
       originInput.value = pRes.pending.origin;
       tokenInput.value = pRes.pending.token || '';
       allowlistInput.value = (pRes.pending.allowlist || []).join(', ');
-      addCardTitle.textContent = 'Connection Request — Review & Approve';
+      addCardTitle.textContent = pRes.pending.source === 'js' || pRes.pending.source === 'meta'
+        ? 'Config Detected — Review & Approve'
+        : 'Connection Request — Review & Approve';
       const targetDesc = pRes.pending.allowlist?.length
         ? pRes.pending.allowlist.join(', ')
         : 'ALL domains';
-      setBanner(`"${pRes.pending.origin}" wants to connect (targets: ${targetDesc}). Review and click Approve below.`);
+      const sourceDesc = pRes.pending.source === 'js'
+        ? 'Auto-detected window.freedomJSConfig() on '
+        : (pRes.pending.source === 'meta' ? 'Auto-detected <meta> config on ' : '');
+      setBanner(sourceDesc
+        ? `${sourceDesc}"${pRes.pending.origin}" (targets: ${targetDesc}). Review and click Approve or Decline.`
+        : `"${pRes.pending.origin}" wants to connect (targets: ${targetDesc}). Review and click Approve below.`);
       render(sites);
       return;
     }

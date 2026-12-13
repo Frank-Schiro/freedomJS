@@ -20,9 +20,9 @@ We investigated all MV3-compatible mechanisms across Chrome and Firefox for a we
 
 Support **four complementary auto-setup mechanisms** (two passive toolbar-icon discovery methods and two active in-page Connect triggers), all converging on the same extension-owned **Approve / Decline** UI bound to the browser-verified `sender.url` origin:
 
-### 1. Passive Discovery (Triggered When User Clicks the freedomJS Toolbar Icon)
+### 1. Automatic Page-Load Discovery (With Toolbar-Icon Fallback)
 
-When the user clicks the toolbar icon on an unregistered tab, `popup.js` calls `POPUP_PROBE_TAB` and probes the active tab in priority order:
+When the active tab finishes loading an `http:`/`https:` page (`webNavigation.onCompleted`, `frameId === 0`), `background.js` runs `probeTabConfig(tabId)` in priority order (and `popup.js` also probes on toolbar-icon click as a manual fallback):
 
 - **Method A — JavaScript Config Hook (`window.freedomJSConfig`):**
   ```js
@@ -31,7 +31,7 @@ When the user clicks the toolbar icon on an unregistered tab, `popup.js` calls `
     allowlist: ['*.gov', '*.house.gov'] // optional; omit or [] for all domains
   });
   ```
-  *(A plain object `window.freedomJSConfig = { token, allowlist }` is also accepted.)*
+  *(A plain object `window.freedomJSConfig = { token, allowlist }` is also accepted. For SPAs or async backend token fetches that resolve after page load, emit `window.postMessage({ channel: 'FREEDOMJS_CONFIG_READY' }, location.origin)` once `window.freedomJSConfig` or `<meta>` tags are ready to trigger immediate detection.)*
 
 - **Method B — Declarative HTML `<meta>` Tags (Zero JS Required):**
   ```html
@@ -40,7 +40,7 @@ When the user clicks the toolbar icon on an unregistered tab, `popup.js` calls `
   ```
   *(Or single JSON tag: `<meta name="freedomjs-config" content='{"token":"my-secret-token","allowlist":["*.gov"]}'>`.)*
 
-If either is found, the popup pre-fills `Website Domain` (from `tab.url`), `Website Token`, and `Allowed Target Domains`, and displays a review banner so the user simply inspects the domains and clicks **Approve & Add Website (24h)**.
+If either is found and the origin is unregistered, expired, or has a changed token/allowlist, freedomJS automatically opens the pre-filled **Approve / Decline** modal so the user doesn't have to hunt for the toolbar icon. If the user clicks **Decline** or closes the modal without approving, that `(origin, token, allowlist)` fingerprint is suppressed from re-opening automatically until the user clicks the toolbar icon, clicks an explicit Connect button, or removes the site.
 
 ### 2. Active In-Page Triggers (Triggered When User Clicks a Button on the Website)
 

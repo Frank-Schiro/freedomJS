@@ -55,11 +55,20 @@
 
     let seq = 0;
     const pending = new Map();
+    let connectWaitTimer = null;
 
     window.addEventListener('message', e => {
       if (e.source !== window || !e.data) return;
       if (e.data.channel === 'FREEDOMJS_READY') { checkConnection(); return; }
+      if (e.data.channel === 'FREEDOMJS_CONNECT_RES') {
+        clearTimeout(connectWaitTimer);
+        statusEl.textContent = e.data.ok
+          ? 'Approval popup opened…'
+          : `Connect blocked: ${e.data.error || 'Unknown error'}`;
+        return;
+      }
       if (e.data.channel === 'FREEDOMJS_CONNECT_COMPLETE') {
+        clearTimeout(connectWaitTimer);
         statusEl.textContent = e.data.approved ? 'Approved! Reloading Google iframe…' : 'Connection declined';
         if (e.data.approved) {
           checkConnection();
@@ -73,6 +82,18 @@
         pending.delete(e.data.id);
         resolve(e.data);
       }
+    });
+
+    document.getElementById('declConnectBtn').addEventListener('click', () => {
+      if (location.protocol === 'file:') {
+        statusEl.textContent = 'Serve over http://localhost (file:// is not supported)';
+        return;
+      }
+      clearTimeout(connectWaitTimer);
+      statusEl.textContent = 'Requesting approval popup…';
+      connectWaitTimer = setTimeout(() => {
+        statusEl.textContent = 'No response from freedomJS — make sure the extension is enabled and refresh this page';
+      }, 1000);
     });
 
     function freedomRequest(body, timeoutMs = 5000) {

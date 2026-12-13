@@ -77,6 +77,13 @@
       return;
     }
 
+    if (data.channel === 'FREEDOMJS_CONFIG_READY') {
+      chrome.runtime.sendMessage({ channel: 'FREEDOMJS_CONFIG_READY' }, () => {
+        void chrome.runtime.lastError;
+      });
+      return;
+    }
+
     if (data.channel === 'FREEDOMJS_CONNECT') {
       if (navigator.userActivation && !navigator.userActivation.isActive) {
         window.postMessage(

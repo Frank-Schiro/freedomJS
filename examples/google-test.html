@@ -141,6 +141,7 @@
       });
     }
 
+    let wasConnected = false;
     async function checkConnection() {
       const res = await freedomRequest({ command: 'PING' }, 1500);
       if (res.ok && res.connected) {
@@ -148,8 +149,15 @@
         const scope = res.allowlist?.length ? res.allowlist.join(', ') : 'all';
         connBadge.textContent = `Connected (${hrs}h · ${scope})`;
         connBadge.className = 'badge ok';
-        statusEl.textContent = '';
+        if (!wasConnected) {
+          wasConnected = true;
+          statusEl.textContent = 'Connected! Reloading Google iframe…';
+          frame.src = 'https://www.google.com/?t=' + Date.now();
+        } else {
+          statusEl.textContent = '';
+        }
       } else {
+        wasConnected = false;
         connBadge.textContent = 'Not Connected';
         connBadge.className = 'badge off';
         statusEl.textContent = res.error || '';

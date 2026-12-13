@@ -31,7 +31,7 @@
     <a href="index.html">&larr; All 4</a>
     <strong>Method B: <code>&lt;meta name="freedomjs-*"&gt;</code></strong>
     <span id="connBadge" class="badge off">Not Connected</span>
-    <span class="hint">No <code>window.freedomJSConfig</code>! Click toolbar icon &rarr; reads <code>&lt;meta&gt;</code> tags.</span>
+    <span class="hint">Zero-JS <code>&lt;meta&gt;</code> tags auto-detected on page load &rarr; approval popup opens automatically.</span>
     <button id="pingBtn" class="secondary">Check</button>
     <button id="reloadBtn" class="secondary">Reload Iframe</button>
     <input id="queryInput" type="text" value="Method B meta tags work!">
@@ -55,6 +55,13 @@
     window.addEventListener('message', e => {
       if (e.source !== window || !e.data) return;
       if (e.data.channel === 'FREEDOMJS_READY') { checkConnection(); return; }
+      if (e.data.channel === 'FREEDOMJS_CONNECT_COMPLETE') {
+        statusEl.textContent = e.data.approved ? 'Approved! Reloading Google iframe…' : 'Connection declined';
+        if (e.data.approved) {
+          checkConnection();
+        }
+        return;
+      }
       if (e.data.channel === 'FREEDOMJS_RES' && pending.has(e.data.id)) {
         const { resolve, timer } = pending.get(e.data.id);
         clearTimeout(timer);
@@ -73,7 +80,12 @@
     }
 
     let checkSeq = 0;
+    let wasConnected = false;
     async function checkConnection() {
+      if (location.protocol === 'file:') {
+        statusEl.textContent = 'Serve over http://localhost (file:// is not supported)';
+        return;
+      }
       const mySeq = ++checkSeq;
       statusEl.textContent = 'Checking…';
       const res = await freedomRequest({ command: 'PING' }, 1500);
@@ -81,8 +93,15 @@
       if (res.ok && res.connected) {
         connBadge.textContent = `Connected (${(res.allowlist || []).join(', ') || 'all'})`;
         connBadge.className = 'badge ok';
-        statusEl.textContent = 'Connected!';
+        if (!wasConnected) {
+          wasConnected = true;
+          statusEl.textContent = 'Connected! Reloading Google iframe…';
+          frame.src = 'https://www.google.com/?t=' + Date.now();
+        } else {
+          statusEl.textContent = 'Connected!';
+        }
       } else {
+        wasConnected = false;
         connBadge.textContent = 'Not Connected';
         connBadge.className = 'badge off';
         statusEl.textContent = (res.error || 'Not connected') + ' — click the freedomJS toolbar icon';
