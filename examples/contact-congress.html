@@ -292,12 +292,63 @@
     .step.error .step-meta { color: #fca5a5; }
     .step.stage .step-label { color: #38bdf8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
 
+    .frame-stage {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+    }
     iframe {
       flex: 1;
       width: 100%;
       height: 100%;
       border: 0;
       background: #fff;
+    }
+    .frame-stage.is-locked #targetFrame {
+      pointer-events: none;
+    }
+    .frame-lock-shield {
+      display: none;
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      cursor: not-allowed;
+      background: rgba(15, 23, 42, 0.04);
+      align-items: flex-start;
+      justify-content: flex-end;
+      padding: 12px;
+      user-select: none;
+    }
+    .frame-stage.is-locked .frame-lock-shield {
+      display: flex;
+    }
+    .frame-lock-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(99, 102, 241, 0.55);
+      color: #e2e8f0;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      box-shadow: 0 6px 18px rgba(2, 6, 23, 0.35);
+      backdrop-filter: blur(4px);
+    }
+    .frame-lock-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #818cf8;
+      animation: fjsLockPulse 1.3s ease-in-out infinite;
+    }
+    @keyframes fjsLockPulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.8); }
     }
 
     /* ----- Step 1 · Landing (one form → all three) ----- */
@@ -637,12 +688,20 @@
         <ul id="stepList"></ul>
       </aside>
 
-      <iframe
-        id="targetFrame"
-        name="congress-contact-frame"
-        src="about:blank"
-        title="U.S. Congress Contact Form">
-      </iframe>
+      <div id="frameStage" class="frame-stage">
+        <iframe
+          id="targetFrame"
+          name="congress-contact-frame"
+          src="about:blank"
+          title="U.S. Congress Contact Form">
+        </iframe>
+        <div id="frameLockShield" class="frame-lock-shield" aria-hidden="true">
+          <div class="frame-lock-badge">
+            <span class="frame-lock-dot"></span>
+            <span>Automating · interaction locked</span>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -819,6 +878,7 @@
 
     // DOM references
     const statusEl = document.getElementById('status');
+    const frameStageEl = document.getElementById('frameStage');
     const frame = document.getElementById('targetFrame');
     const constituentForm = document.getElementById('constituentForm');
     const stepListEl = document.getElementById('stepList');
@@ -863,6 +923,7 @@
     let wasConnected = false;
     let isConnecting = false;
     let isRunning = false;
+    let isModalHandoffActive = false;
     let abortRun = false;
     let currentTargetUrl = '';
     let activeFrameTarget = null; // { frameId, host }
@@ -1216,26 +1277,36 @@
       }
       if (msg.channel === 'FREEDOMJS_CAPTCHA_EVENT') {
         if (msg.state === 'waiting') {
+          isModalHandoffActive = true;
           statusEl.textContent = `CAPTCHA (${msg.provider || 'unknown'}) detected — solve in the freedomJS modal to continue…`;
         } else if (msg.state === 'solved') {
+          isModalHandoffActive = false;
           statusEl.textContent = `CAPTCHA (${msg.provider || 'unknown'}) solved — resuming automation!`;
         } else if (msg.state === 'cancelled') {
+          isModalHandoffActive = false;
           statusEl.textContent = 'CAPTCHA modal cancelled by user.';
         } else if (msg.state === 'timeout') {
+          isModalHandoffActive = false;
           statusEl.textContent = 'CAPTCHA solve timed out.';
         }
+        syncFrameLock();
         return;
       }
       if (msg.channel === 'FREEDOMJS_MANUAL_EVENT') {
         if (msg.state === 'waiting') {
+          isModalHandoffActive = true;
           statusEl.textContent = 'Manual step open in freedomJS modal — waiting for user…';
         } else if (msg.state === 'completed') {
+          isModalHandoffActive = false;
           statusEl.textContent = 'Manual step completed — resuming!';
         } else if (msg.state === 'cancelled') {
+          isModalHandoffActive = false;
           statusEl.textContent = 'Manual step cancelled by user.';
         } else if (msg.state === 'timeout') {
+          isModalHandoffActive = false;
           statusEl.textContent = 'Manual step timed out.';
         }
+        syncFrameLock();
         return;
       }
       if (msg.channel === 'FREEDOMJS_RES' && pending.has(msg.id)) {
@@ -1282,8 +1353,20 @@
       return true;
     }
 
+    function syncFrameLock() {
+      const locked = isRunning && !isModalHandoffActive;
+      frameStageEl.classList.toggle('is-locked', locked);
+      if (locked) {
+        frame.setAttribute('tabindex', '-1');
+        if (document.activeElement === frame) frame.blur();
+      } else {
+        frame.removeAttribute('tabindex');
+      }
+    }
+
     function syncButtonsState() {
       updateRepControls();
+      syncFrameLock();
     }
 
     // Must be called synchronously inside a user click handler so navigator.userActivation is active.
@@ -1770,6 +1853,8 @@
         action: 'solveCaptcha',
         timeoutMs: 300000
       }, 310000);
+      isModalHandoffActive = false;
+      syncFrameLock();
 
       if (solveRes.ok && solveRes.solved) {
         updateStepLog(li, 'done', `${solveRes.provider || detRes.provider} solved ✓`);
@@ -1925,6 +2010,8 @@
         continueLabel,
         timeoutMs: 300000
       }, 310000);
+      isModalHandoffActive = false;
+      syncFrameLock();
 
       if (res.ok && res.completed) {
         updateStepLog(li, 'done', 'Completed by user ✓');
@@ -2007,6 +2094,7 @@
 
           if (isEmptyLandingPage) {
             progressText.textContent = `${pageLabel} · Landing hub`;
+            statusEl.textContent = `${pageLabel}: checking contact link…`;
           } else {
             addStepLog(
               `${pageLabel} · Dataset Pass`,
@@ -2015,6 +2103,7 @@
               `${pageLabel} of ≤${MAX_WIZARD_PAGES}…`
             );
             progressText.textContent = `${pageLabel} · Filling`;
+            statusEl.textContent = `${pageLabel}: scanning form…`;
 
             formScope = await detectContactFormScope(target);
             const preCountRes = await frameAction(target, {
@@ -2139,7 +2228,12 @@
           await frameAction(target, { action: 'scroll', ...nextBtn, block: 'center' }, 4000);
 
           let frameLoaded = false;
-          const onFrameLoad = () => { frameLoaded = true; };
+          let resolveFrameLoad = null;
+          const frameLoadPromise = new Promise(r => { resolveFrameLoad = r; });
+          const onFrameLoad = () => {
+            frameLoaded = true;
+            if (resolveFrameLoad) resolveFrameLoad();
+          };
           frame.addEventListener('load', onFrameLoad, { once: true });
 
           const clickRes = await frameAction(target, { action: 'click', ...nextBtn }, 10000);
@@ -2159,30 +2253,38 @@
           }
 
           updateStepLog(wizLi, 'running', `Waiting for Page ${pageNum + 1} to load…`);
-          await sleep(250);
+          await Promise.race([frameLoadPromise, sleep(200)]);
 
           let wizAdvanced = false;
           let landingNavigated = false;
-          const nextDeadline = Date.now() + 16000;
+          const nextDeadline = Date.now() + 8000;
           try {
             while (Date.now() < nextDeadline && !abortRun) {
-              if (frameLoaded && usedLandingLink) {
-                landingNavigated = true;
+              // Fast-path: real iframe navigation finished — settle briefly and proceed immediately
+              if (frameLoaded) {
+                await sleep(200);
+                const refreshed = await discoverActiveFrame(3000);
+                if (refreshed) target = refreshed;
+                wizAdvanced = true;
+                break;
               }
 
-              const refreshed = await discoverActiveFrame(2000);
+              // Fallback for same-page AJAX or nested-iframe wizards where outer load never fires
+              const refreshed = await discoverActiveFrame(1200);
               if (refreshed) target = refreshed;
+              if (frameLoaded || abortRun) continue;
 
               if (pass.anchorSpec) {
-                const anchorStill = await frameAction(target, { action: 'exists', ...pass.anchorSpec }, 2500);
+                const anchorStill = await frameAction(target, { action: 'exists', ...pass.anchorSpec }, 1000);
                 if (anchorStill.ok && !anchorStill.exists) {
                   wizAdvanced = true;
                   break;
                 }
               }
+              if (frameLoaded || abortRun) continue;
 
               if (!landingNavigated) {
-                const nextStill = await frameAction(target, { action: 'exists', ...nextBtn }, 2500);
+                const nextStill = await frameAction(target, { action: 'exists', ...nextBtn }, 1000);
                 if (nextStill.ok && !nextStill.exists) {
                   if (!usedLandingLink) {
                     wizAdvanced = true;
@@ -2191,29 +2293,35 @@
                   landingNavigated = true;
                 }
               }
+              if (frameLoaded || abortRun) continue;
 
               const anyControlRes = await frameAction(target, {
                 action: 'exists',
                 selector: NON_RADIO_CONTROL_SELECTOR,
                 visible: true
-              }, 2500);
-              if (anyControlRes.ok && anyControlRes.count > 0 && (landingNavigated || frameLoaded || (!usedLandingLink && anyControlRes.count !== prevControlCount))) {
+              }, 1000);
+              if (anyControlRes.ok && anyControlRes.count > 0 && (landingNavigated || (!usedLandingLink && anyControlRes.count !== prevControlCount))) {
                 wizAdvanced = true;
                 break;
               }
 
-              await sleep(250);
+              await Promise.race([frameLoadPromise, sleep(200)]);
             }
           } finally {
             frame.removeEventListener('load', onFrameLoad);
           }
 
           if (!wizAdvanced && (landingNavigated || frameLoaded)) {
+            if (frameLoaded) {
+              await sleep(200);
+              const refreshed = await discoverActiveFrame(3000);
+              if (refreshed) target = refreshed;
+            }
             wizAdvanced = true;
           }
 
           if (!wizAdvanced) {
-            updateStepLog(wizLi, 'warn', `Did not detect Page ${pageNum + 1} within 16s — handing off to manualStep`);
+            updateStepLog(wizLi, 'warn', `Did not detect Page ${pageNum + 1} within 8s — handing off to manualStep`);
             manualHandoffNeeded = true;
             const handoff = await openManualHandoff(
               target,
@@ -2250,6 +2358,7 @@
         return runSucceeded;
       } finally {
         isRunning = false;
+        isModalHandoffActive = false;
         activeMemberIdx = null;
         syncButtonsState();
       }
@@ -2322,6 +2431,7 @@
         loaded = true;
       } finally {
         isRunning = false;
+        isModalHandoffActive = false;
         activeMemberIdx = null;
         syncButtonsState();
       }

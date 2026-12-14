@@ -1,2 +1,4 @@
 # Development & browser test dependencies (build.py uses Python stdlib only)
 playwright>=1.40.0
+websocket-client>=1.7.0
+

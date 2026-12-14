@@ -6,7 +6,7 @@ PIP := $(VENV)/bin/pip
 PORT ?= 8126
 SERVER_PID := /tmp/freedomjs-server.pid
 
-.PHONY: install build clean test-cookies contact-congress down
+.PHONY: install build clean test-cookies test-contact-congress contact-congress down
 
 install:
 	python3 -m venv $(VENV)
@@ -25,6 +25,12 @@ clean:
 
 test-cookies:
 	python3 examples/cookie-test-server.py
+
+CHAMBER ?= senate
+BROWSER ?= chrome
+
+test-contact-congress:
+	$(PYTHON) scripts/test_contact_congress.py --chamber $(CHAMBER) --browser $(BROWSER) $(ARGS)
 
 contact-congress:
 	@if [ -f $(SERVER_PID) ] && kill -0 $$(cat $(SERVER_PID)) 2>/dev/null; then \
