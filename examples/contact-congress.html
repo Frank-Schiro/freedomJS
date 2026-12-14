@@ -1982,55 +1982,81 @@
           pagesVisited = pageNum;
           const pageLabel = `Page ${pageNum}`;
 
-          addStepLog(
-            `${pageLabel} · Dataset Pass`,
-            `${DATASET.questions.length} ordered questions (detect → ambiguity → is_filled → fill)`,
-            'stage',
-            `${pageLabel} of ≤${MAX_WIZARD_PAGES}…`
-          );
-          progressText.textContent = `${pageLabel} · Filling`;
-
-          const formScope = await detectContactFormScope(target);
-          const preCountRes = await frameAction(target, {
+          // Fast check: if there are zero visible form controls on this page, skip the 22-scope
+          // scan + 180-candidate dataset pass and jump straight to 1-hop landing CTA detection.
+          const anyVisibleControl = await frameAction(target, {
             action: 'exists',
-            ...(formScope ? { within: formScope } : {}),
-            selector: NON_RADIO_CONTROL_SELECTOR,
+            selector: `${NON_RADIO_CONTROL_SELECTOR}, ${RADIO_CONTROL_SELECTOR}`,
             visible: true
           }, 2500);
-          const prevControlCount = preCountRes.ok ? preCountRes.count : 0;
+          const isEmptyLandingPage = Boolean(anyVisibleControl.ok && !anyVisibleControl.exists && totalFilled === 0);
 
-          const pass = await runDatasetPagePass(target, profile, delay, formScope, pageNum);
-          totalFilled += pass.filledCount;
-          if (pass.messageFilledOnPage) messageFilled = true;
-          progressText.textContent = `${pageLabel} · ${totalFilled} filled`;
-
-          if (abortRun) return false;
-
+          let formScope = undefined;
+          let prevControlCount = 0;
+          let pass = {
+            filledCount: 0,
+            alreadyFilledCount: 0,
+            nonRadioHandled: 0,
+            radioGroupsHandled: 0,
+            failedCount: 0,
+            anchorSpec: null,
+            messageFilledOnPage: false,
+            ranAutocompleteGate: false
+          };
           let extraCheck = { hasExtra: false, reason: '' };
-          if (!pass.ranAutocompleteGate) {
-            const extraLi = addStepLog(
-              `${pageLabel} · Extra Field Check`,
-              formScope ? `within: ${formScope}` : 'frame-wide form controls',
-              'running',
-              'Counting visible controls…'
-            );
-            extraCheck = await checkExtraOrUnfilledFields(target, formScope, {
-              nonRadioHandled: pass.nonRadioHandled,
-              radioGroupsHandled: pass.radioGroupsHandled,
-              failedCount: pass.failedCount
-            });
-            if (extraCheck.hasExtra) {
-              updateStepLog(extraLi, 'warn', extraCheck.reason);
-            } else {
-              const summary = pass.alreadyFilledCount > 0
-                ? `${pass.filledCount} filled, ${pass.alreadyFilledCount} pre-filled`
-                : `${pass.filledCount} filled`;
-              updateStepLog(extraLi, 'done', `No extra/unfilled fields (${summary}) ✓`);
-            }
-          }
 
-          const cap = await runCaptchaCheck(target, `${pageLabel} · CAPTCHA Check`);
-          if (cap.aborted || abortRun) return false;
+          if (isEmptyLandingPage) {
+            progressText.textContent = `${pageLabel} · Landing hub`;
+          } else {
+            addStepLog(
+              `${pageLabel} · Dataset Pass`,
+              `${DATASET.questions.length} ordered questions (detect → ambiguity → is_filled → fill)`,
+              'stage',
+              `${pageLabel} of ≤${MAX_WIZARD_PAGES}…`
+            );
+            progressText.textContent = `${pageLabel} · Filling`;
+
+            formScope = await detectContactFormScope(target);
+            const preCountRes = await frameAction(target, {
+              action: 'exists',
+              ...(formScope ? { within: formScope } : {}),
+              selector: NON_RADIO_CONTROL_SELECTOR,
+              visible: true
+            }, 2500);
+            prevControlCount = preCountRes.ok ? preCountRes.count : 0;
+
+            pass = await runDatasetPagePass(target, profile, delay, formScope, pageNum);
+            totalFilled += pass.filledCount;
+            if (pass.messageFilledOnPage) messageFilled = true;
+            progressText.textContent = `${pageLabel} · ${totalFilled} filled`;
+
+            if (abortRun) return false;
+
+            if (!pass.ranAutocompleteGate) {
+              const extraLi = addStepLog(
+                `${pageLabel} · Extra Field Check`,
+                formScope ? `within: ${formScope}` : 'frame-wide form controls',
+                'running',
+                'Counting visible controls…'
+              );
+              extraCheck = await checkExtraOrUnfilledFields(target, formScope, {
+                nonRadioHandled: pass.nonRadioHandled,
+                radioGroupsHandled: pass.radioGroupsHandled,
+                failedCount: pass.failedCount
+              });
+              if (extraCheck.hasExtra) {
+                updateStepLog(extraLi, 'warn', extraCheck.reason);
+              } else {
+                const summary = pass.alreadyFilledCount > 0
+                  ? `${pass.filledCount} filled, ${pass.alreadyFilledCount} pre-filled`
+                  : `${pass.filledCount} filled`;
+                updateStepLog(extraLi, 'done', `No extra/unfilled fields (${summary}) ✓`);
+              }
+            }
+
+            const cap = await runCaptchaCheck(target, `${pageLabel} · CAPTCHA Check`);
+            if (cap.aborted || abortRun) return false;
+          }
 
           const navScope = pass.ranAutocompleteGate ? await detectContactFormScope(target) : formScope;
 
@@ -2109,11 +2135,17 @@
           const wizLi = addStepLog(`${pageLabel} · Next Page`, advanceLabel, 'running', 'Clicking Next…');
           statusEl.textContent = `${pageLabel}: advancing to Page ${pageNum + 1}…`;
 
-          await humanPause(700, 250);
+          await sleep(150);
           await frameAction(target, { action: 'scroll', ...nextBtn, block: 'center' }, 4000);
+
+          let frameLoaded = false;
+          const onFrameLoad = () => { frameLoaded = true; };
+          frame.addEventListener('load', onFrameLoad, { once: true });
+
           const clickRes = await frameAction(target, { action: 'click', ...nextBtn }, 10000);
 
           if (!clickRes.ok) {
+            frame.removeEventListener('load', onFrameLoad);
             updateStepLog(wizLi, 'warn', clickRes.error || 'Could not click Next');
             manualHandoffNeeded = true;
             const handoff = await openManualHandoff(
@@ -2127,46 +2159,56 @@
           }
 
           updateStepLog(wizLi, 'running', `Waiting for Page ${pageNum + 1} to load…`);
-          await sleep(1500);
+          await sleep(250);
 
           let wizAdvanced = false;
           let landingNavigated = false;
           const nextDeadline = Date.now() + 16000;
-          while (Date.now() < nextDeadline && !abortRun) {
-            await sleep(500);
-            const refreshed = await discoverActiveFrame(3000);
-            if (refreshed) target = refreshed;
+          try {
+            while (Date.now() < nextDeadline && !abortRun) {
+              if (frameLoaded && usedLandingLink) {
+                landingNavigated = true;
+              }
 
-            if (pass.anchorSpec) {
-              const anchorStill = await frameAction(target, { action: 'exists', ...pass.anchorSpec }, 2500);
-              if (anchorStill.ok && !anchorStill.exists) {
+              const refreshed = await discoverActiveFrame(2000);
+              if (refreshed) target = refreshed;
+
+              if (pass.anchorSpec) {
+                const anchorStill = await frameAction(target, { action: 'exists', ...pass.anchorSpec }, 2500);
+                if (anchorStill.ok && !anchorStill.exists) {
+                  wizAdvanced = true;
+                  break;
+                }
+              }
+
+              if (!landingNavigated) {
+                const nextStill = await frameAction(target, { action: 'exists', ...nextBtn }, 2500);
+                if (nextStill.ok && !nextStill.exists) {
+                  if (!usedLandingLink) {
+                    wizAdvanced = true;
+                    break;
+                  }
+                  landingNavigated = true;
+                }
+              }
+
+              const anyControlRes = await frameAction(target, {
+                action: 'exists',
+                selector: NON_RADIO_CONTROL_SELECTOR,
+                visible: true
+              }, 2500);
+              if (anyControlRes.ok && anyControlRes.count > 0 && (landingNavigated || frameLoaded || (!usedLandingLink && anyControlRes.count !== prevControlCount))) {
                 wizAdvanced = true;
                 break;
               }
-            }
 
-            const nextStill = await frameAction(target, { action: 'exists', ...nextBtn }, 2500);
-            if (nextStill.ok && !nextStill.exists) {
-              if (!usedLandingLink) {
-                wizAdvanced = true;
-                break;
-              }
-              landingNavigated = true;
+              await sleep(250);
             }
-
-            // Fast single-probe check for visible form controls (avoids scanning all 22 formScopes per poll)
-            const anyControlRes = await frameAction(target, {
-              action: 'exists',
-              selector: NON_RADIO_CONTROL_SELECTOR,
-              visible: true
-            }, 2500);
-            if (anyControlRes.ok && anyControlRes.count > 0 && (landingNavigated || (!usedLandingLink && anyControlRes.count !== prevControlCount))) {
-              wizAdvanced = true;
-              break;
-            }
+          } finally {
+            frame.removeEventListener('load', onFrameLoad);
           }
 
-          if (!wizAdvanced && landingNavigated) {
+          if (!wizAdvanced && (landingNavigated || frameLoaded)) {
             wizAdvanced = true;
           }
 
@@ -2184,7 +2226,7 @@
           }
 
           updateStepLog(wizLi, 'done', `Advanced to Page ${pageNum + 1} ✓`);
-          await humanPause(900, 250);
+          await sleep(200);
         }
 
         if (abortRun) return false;
@@ -2270,7 +2312,7 @@
           return;
         }
 
-        await sleep(1400);
+        await sleep(400);
         if (abortRun) {
           updateStepLog(loadLi, 'warn', 'Stopped');
           return;
