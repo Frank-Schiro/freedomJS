@@ -33,7 +33,7 @@
 > **Safety-First Architecture**
 > - **Write-Only Return Contract (Booleans Only):** Every DOM action returns booleans only (`ok`, `exists`, `found`, `matched`) — never page text, HTML, cookies, or input values.
 > - **Per-Site Wildcard Target Allowlists:** Restrict each registered website to specific target domains (e.g. `*.gov`, `*.house.gov`, `google.com`). Enforced at both the `declarativeNetRequest` framing layer and the script execution layer.
-> - **13 Bundled Whitelisted Commands (Zero `eval`):** All automation primitives (`exists`, `waitFor`, `fill`, `select`, `searchSelect`, `click`, `check`, `pressKey`, `submit`, `setSlider`, `upload`, `verify`, `scroll`) are static, auditable code bundled directly inside the extension.
+> - **16 Bundled Whitelisted Commands (Zero `eval`):** All automation primitives (`exists`, `waitFor`, `fill`, `select`, `searchSelect`, `click`, `check`, `pressKey`, `submit`, `setSlider`, `upload`, `verify`, `scroll`, `detectCaptcha`, `solveCaptcha`, `manualStep`) are static, auditable code bundled directly inside the extension.
 > - **Explicit User Consent & 24-Hour Expiration:** Nothing activates until you click **Approve & Add Website (24h)**. Manage any site in one click (`+1h`, `+24h`, `Disable`, `Delete`).
 > - **1-Click Developer Auto-Setup:** Supports `data-freedomjs-connect` buttons, `<meta>` tags, `window.freedomJSConfig`, and programmatic `FREEDOMJS_CONNECT` with mandatory user gesture and Approve/Decline modal.
 > - **Zero Data Collection:** 100% local in your browser with no telemetry, analytics, or external network requests.

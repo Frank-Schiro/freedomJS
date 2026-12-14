@@ -62,6 +62,13 @@ def main():
         },
     )
 
+    # Keep GitHub Pages Contact Congress demo synced with examples/
+    docs_dir = ROOT / "docs"
+    for name in ("contact-congress.html", "congress-questions.js"):
+        src_file = ROOT / "examples" / name
+        if src_file.exists():
+            shutil.copy2(src_file, docs_dir / name)
+
     print(f"Built Chrome package:  {chrome_zip}")
     print(f"Built Firefox package: {firefox_zip}")
 

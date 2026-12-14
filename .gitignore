@@ -1,6 +1,6 @@
 dist/
 .venv/
-assets/
+/assets/
 artifacts/
 __pycache__/
 *.pyc
