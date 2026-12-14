@@ -43,6 +43,13 @@ def main():
         },
     )
 
+    firefox_gecko_base = {
+        "strict_min_version": "113.0",
+        "data_collection_permissions": {
+            "required": ["none"]
+        }
+    }
+
     firefox_zip = build_target(
         "firefox",
         {
@@ -53,10 +60,24 @@ def main():
             "browser_specific_settings": {
                 "gecko": {
                     "id": "freedomjs@freedomjs.ext",
-                    "strict_min_version": "113.0",
-                    "data_collection_permissions": {
-                        "required": ["none"]
-                    }
+                    **firefox_gecko_base,
+                }
+            }
+        },
+    )
+
+    firefox_unlisted_zip = build_target(
+        "firefox-unlisted",
+        {
+            "permissions": [*BASE_MANIFEST["permissions"], "webRequestBlocking"],
+            "background": {
+                "scripts": ["background.js"]
+            },
+            "browser_specific_settings": {
+                "gecko": {
+                    "id": "freedomjs-direct@freedomjs.ext",
+                    "update_url": "https://frank-schiro.github.io/freedomJS/updates.json",
+                    **firefox_gecko_base,
                 }
             }
         },
@@ -69,8 +90,9 @@ def main():
         if src_file.exists():
             shutil.copy2(src_file, docs_dir / name)
 
-    print(f"Built Chrome package:  {chrome_zip}")
-    print(f"Built Firefox package: {firefox_zip}")
+    print(f"Built Chrome package:           {chrome_zip}")
+    print(f"Built Firefox package:          {firefox_zip}")
+    print(f"Built Firefox unlisted package: {firefox_unlisted_zip}")
 
 
 if __name__ == "__main__":

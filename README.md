@@ -8,8 +8,8 @@
 
 ## Install (1-Click)
 
-- **Chrome Web Store:** *Coming soon (submission in progress)* — [Landing Page](https://frank-schiro.github.io/freedomJS/#install)
-- **Firefox Add-ons (AMO):** *Coming soon (submission in progress)* — [Landing Page](https://frank-schiro.github.io/freedomJS/#install)
+- **Firefox (Instant 1-Click Signed `.xpi`):** [Install for Firefox](https://frank-schiro.github.io/freedomJS/downloads/freedomjs-1.2.0.xpi) *(Mozilla-signed with auto-updates; [AMO listing](https://addons.mozilla.org/firefox/addon/freedomjs/) pending review)*
+- **Chrome Web Store:** [Add to Chrome](https://chromewebstore.google.com/detail/freedomjs/jojcnmkccmaodjlipdbegbgaoilonpdn) *(pending Chrome Web Store review)*
 
 ---
 
