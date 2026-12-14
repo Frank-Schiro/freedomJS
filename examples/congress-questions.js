@@ -146,6 +146,20 @@ window.CONGRESS_FORM_DATASET = {
   // Ordered canonical Congressional contact questions (specific -> broad).
   // Append new questions here whenever a new office introduces a new field.
   questions: [
+    // Conditional-logic intent gates FIRST so selecting "Share your opinion" reveals
+    // the rest of the form before Name/Address/Contact fields run in the same pass.
+    {
+      key: 'helpType',
+      label: 'How Can We Help',
+      kind: 'topic',
+      defaultValue: 'Share your opinion',
+      fallbacks: ['Share an opinion', 'Comment on Legislation', 'Comment on an Issue', 'contact', 'Opinion', 'Legislation', 'General', 'Other'],
+      candidates: [
+        { labelText: 'How Can I Help You', visible: true },
+        { labelText: 'What can we help you with', visible: true },
+        { labelText: 'How can we help', visible: true }
+      ]
+    },
     {
       key: 'prefix',
       label: 'Prefix',
@@ -408,26 +422,16 @@ window.CONGRESS_FORM_DATASET = {
         { labelText: 'Primary Phone', visible: true },
         { selector: 'input[type="tel"][name*="home" i], input[name*="home_phone" i], input[name*="homephone" i]', visible: true },
         { selector: 'input[class*="validate" i][class*="phone" i]:not([type="checkbox"]):not([type="radio"])', visible: true },
+        { selector: 'input[type="tel"][aria-required="true"]', visible: true },
         { selector: 'input[type="tel"]:not([name*="alt" i]):not([name*="work" i]):not([name*="cell" i]):not([name*="other" i]):not([name*="secondary" i]):not([id*="alt" i]):not([id*="work" i]):not([id*="cell" i])', visible: true },
         { selector: 'input[type="tel"]', visible: true },
         { selector: 'input[name*="phone" i]:not([name*="type" i]):not([name*="alt" i]):not([name*="work" i]):not([name*="cell" i]):not([type="checkbox"]):not([type="radio"])', visible: true },
         { selector: 'input[autocomplete="tel"]', visible: true },
+        { labelText: 'Phone Number *', visible: true },
         { labelText: 'Phone Number*', visible: true },
         { labelText: 'Phone Number', visible: true },
         { labelText: 'Telephone', visible: true },
         { labelText: 'Phone', visible: true }
-      ]
-    },
-    {
-      key: 'helpType',
-      label: 'How Can We Help',
-      kind: 'topic',
-      profileKey: 'topic',
-      fallbacks: ['Share an Opinion', 'Share Your Opinion', 'Comment on Legislation', 'Legislation', 'Other', 'General'],
-      candidates: [
-        { labelText: 'How Can I Help You', visible: true },
-        { labelText: 'What can we help you with', visible: true },
-        { labelText: 'How can we help', visible: true }
       ]
     },
     {
@@ -459,6 +463,7 @@ window.CONGRESS_FORM_DATASET = {
         { labelText: 'would like a response', visible: true },
         { labelText: 'Request a response', visible: true },
         { labelText: 'Require a response', visible: true },
+        { labelText: 'response required', visible: true },
         { labelText: 'Response requested', visible: true },
         { selector: 'select[name*="response" i], select[id*="response" i]', visible: true },
         { selector: 'input[type="radio"][name*="response" i], input[type="radio"][name*="reply" i]', visible: true },

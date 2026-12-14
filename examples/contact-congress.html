@@ -1188,7 +1188,11 @@
       const msg = event.data;
       if (!msg) return;
       if (msg.channel === 'FREEDOMJS_READY') {
-        checkConnection();
+        if (pendingConnectWaiter) {
+          pendingConnectWaiter.finish({ ok: true });
+        } else {
+          checkConnection();
+        }
         return;
       }
       if (msg.channel === 'FREEDOMJS_CONNECT_RES') {
@@ -1777,16 +1781,35 @@
       return { ok: false, aborted: true };
     }
 
+    async function isSingleFieldAddressGate(target, scopeArg) {
+      const totalRes = await frameAction(target, {
+        action: 'exists',
+        ...scopeArg,
+        selector: NON_RADIO_CONTROL_SELECTOR,
+        visible: true
+      }, 2500);
+      if (!totalRes.ok || totalRes.count > 2) return false;
+
+      const otherCheck = await frameAction(target, {
+        action: 'exists',
+        ...scopeArg,
+        selector: 'textarea, input[type="email"], input[name*="city" i], input[name*="locality" i], input[name*="zip" i], input[name*="postal" i], .address_city input, .address_zip input',
+        visible: true
+      }, 2500);
+      if (!otherCheck.ok || otherCheck.exists) return false;
+
+      const cityLabel = await frameAction(target, { action: 'exists', ...scopeArg, labelText: 'City', visible: true }, 2000);
+      if (!cityLabel.ok || cityLabel.exists) return false;
+
+      const zipLabel = await frameAction(target, { action: 'exists', ...scopeArg, labelText: 'ZIP', visible: true }, 2000);
+      if (!zipLabel.ok || zipLabel.exists) return false;
+
+      return true;
+    }
+
     async function runDatasetPagePass(target, profile, delay, formScope, pageNum) {
       const pageLabel = `Page ${pageNum}`;
       const scopeArg = formScope ? { within: formScope } : {};
-      const cityOrZipCheck = await frameAction(target, {
-        action: 'exists',
-        ...scopeArg,
-        selector: 'input[name*="city" i], input[name*="locality" i], input[name*="zip" i], input[name*="postal" i]',
-        visible: true
-      }, 2500);
-      const isSingleFieldGate = Boolean(cityOrZipCheck.ok && !cityOrZipCheck.exists);
 
       let filledCount = 0;
       let alreadyFilledCount = 0;
@@ -1802,7 +1825,7 @@
 
         const value = q.kind === 'checkbox'
           ? String(Boolean(q.checked))
-          : (q.profileKey ? profile[q.profileKey] : '');
+          : (q.defaultValue ?? (q.profileKey ? profile[q.profileKey] : ''));
         const labelValue = q.labelProfileKey ? profile[q.labelProfileKey] : value;
         if (q.kind !== 'checkbox' && !value) continue;
 
@@ -1824,7 +1847,7 @@
           continue;
         }
 
-        if (q.autocomplete && isSingleFieldGate) {
+        if (q.autocomplete && await isSingleFieldAddressGate(target, scopeArg)) {
           const fullAddr = [profile.street, profile.city, profile.stateCode, profile.zip].filter(Boolean).join(', ');
           const li = addStepLog(q.label, fullAddr, 'running', 'Typing full address for autocomplete…');
           statusEl.textContent = `${pageLabel}: autocomplete ${q.label}…`;
@@ -1868,6 +1891,10 @@
           if (!anchorSpec) anchorSpec = matchedSpec;
           if (q.key === 'message') messageFilledOnPage = true;
           updateStepLog(li, 'done', `Filled & verified ✓ (${res.method})`);
+          // Allow conditional-logic forms (e.g. Gravity Forms slideDown) to reveal dependent fields
+          if (q.key === 'helpType') {
+            await sleep(750);
+          }
         } else {
           failedCount++;
           updateStepLog(li, 'warn', `Needs manual input (${res.error || 'failed'})`);
@@ -2103,9 +2130,10 @@
           await sleep(1500);
 
           let wizAdvanced = false;
+          let landingNavigated = false;
           const nextDeadline = Date.now() + 16000;
           while (Date.now() < nextDeadline && !abortRun) {
-            await sleep(600);
+            await sleep(500);
             const refreshed = await discoverActiveFrame(3000);
             if (refreshed) target = refreshed;
 
@@ -2119,21 +2147,27 @@
 
             const nextStill = await frameAction(target, { action: 'exists', ...nextBtn }, 2500);
             if (nextStill.ok && !nextStill.exists) {
-              wizAdvanced = true;
-              break;
+              if (!usedLandingLink) {
+                wizAdvanced = true;
+                break;
+              }
+              landingNavigated = true;
             }
 
-            const postScope = await detectContactFormScope(target);
-            const postCountRes = await frameAction(target, {
+            // Fast single-probe check for visible form controls (avoids scanning all 22 formScopes per poll)
+            const anyControlRes = await frameAction(target, {
               action: 'exists',
-              ...(postScope ? { within: postScope } : {}),
               selector: NON_RADIO_CONTROL_SELECTOR,
               visible: true
             }, 2500);
-            if (postCountRes.ok && postCountRes.count > 0 && postCountRes.count !== prevControlCount) {
+            if (anyControlRes.ok && anyControlRes.count > 0 && (landingNavigated || (!usedLandingLink && anyControlRes.count !== prevControlCount))) {
               wizAdvanced = true;
               break;
             }
+          }
+
+          if (!wizAdvanced && landingNavigated) {
+            wizAdvanced = true;
           }
 
           if (!wizAdvanced) {
