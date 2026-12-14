@@ -474,7 +474,6 @@
   </div>
 
   <script src="congress-questions.js"></script>
-  <script src="house-reps.js"></script>
   <script>
     const REQUESTED_ALLOWLIST = ['*.house.gov', '*.senate.gov'];
     const TOKEN_STORAGE_KEY = 'freedomjs_generic_congress_secret';
@@ -1754,6 +1753,31 @@
     // -------------------------------------------------------------------------
     // UI Event Listeners
     // -------------------------------------------------------------------------
+    // Census FIPS state code -> USPS abbreviation (Census Geocoder returns numeric FIPS codes)
+    const FIPS_TO_STATE = {"01":"AL","02":"AK","04":"AZ","05":"AR","06":"CA","08":"CO","09":"CT","10":"DE","11":"DC","12":"FL","13":"GA","15":"HI","16":"ID","17":"IL","18":"IN","19":"IA","20":"KS","21":"KY","22":"LA","23":"ME","24":"MD","25":"MA","26":"MI","27":"MN","28":"MS","29":"MO","30":"MT","31":"NE","32":"NV","33":"NH","34":"NJ","35":"NM","36":"NY","37":"NC","38":"ND","39":"OH","40":"OK","41":"OR","42":"PA","44":"RI","45":"SC","46":"SD","47":"TN","48":"TX","49":"UT","50":"VT","51":"VA","53":"WA","54":"WV","55":"WI","56":"WY","60":"AS","66":"GU","69":"MP","72":"PR","78":"VI"};
+
+    // Live House directory (public-domain unitedstates/congress-legislators), fetched once and
+    // reduced to only the keys we need: { "CA-18": { name, url } }. Replaces the former static
+    // house-reps.js snapshot so district data stays current without repo churn.
+    let houseRepsDirectory = null;
+    async function loadHouseRepsDirectory() {
+      if (houseRepsDirectory) return houseRepsDirectory;
+      const res = await fetch('https://unitedstates.github.io/congress-legislators/legislators-current.json');
+      if (!res.ok) throw new Error(`House directory fetch failed (HTTP ${res.status})`);
+      const members = await res.json();
+      const dir = {};
+      for (const m of members) {
+        const term = m.terms && m.terms[m.terms.length - 1];
+        if (!term || term.type !== 'rep') continue;
+        const site = term.contact_form || (term.url ? `${term.url.replace(/\/+$/, '')}/contact` : '');
+        if (!site) continue;
+        const key = `${term.state}-${String(term.district ?? 0).padStart(2, '0')}`;
+        dir[key] = { name: m.name.official_full || `${m.name.first || ''} ${m.name.last || ''}`.trim(), url: site };
+      }
+      houseRepsDirectory = dir;
+      return dir;
+    }
+
     // JSONP call to official U.S. Census Geocoder (zero CORS issues, zero API keys, zero CAPTCHA)
     // Resolves street + city + state + zip -> Congressional District (e.g. "WA-07", "IL-08")
     function geocodeHouseDistrict(profile, timeoutMs = 12000) {
@@ -1792,7 +1816,7 @@
               reject(new Error('No Congressional District returned for this address'));
               return;
             }
-            const stCode = (window.HOUSE_FIPS_TO_STATE && window.HOUSE_FIPS_TO_STATE[String(cdObj.STATE || '').padStart(2, '0')])
+            const stCode = FIPS_TO_STATE[String(cdObj.STATE || '').padStart(2, '0')]
               || profile.stateCode;
             const rawDist = String(cdObj.BASENAME ?? cdObj.CDSESSN ?? '').replace(/[^0-9]/g, '');
             const distNum = rawDist ? parseInt(rawDist, 10) : 0;
@@ -1857,10 +1881,14 @@
         );
         statusEl.textContent = `Looking up House Representative for ${profile.city}, ${profile.stateCode} ${profile.zip}…`;
 
-        const geo = await geocodeHouseDistrict(profile);
+        const [geo, repDir] = await Promise.all([
+          geocodeHouseDistrict(profile),
+          loadHouseRepsDirectory().catch(err => {
+            updateStepLog(lookupLi, 'error', `House directory fetch failed: ${err.message || err}`);
+            throw err;
+          })
+        ]);
         if (abortRun) return;
-
-        const repDir = window.HOUSE_REPS_BY_DISTRICT || {};
         const rep = repDir[geo.districtKey] || repDir[`${geo.districtKey.slice(0, 2)}-00`];
         if (!rep || !rep.url) {
           updateStepLog(lookupLi, 'warn', `District ${geo.districtKey} resolved, but no active House rep URL found`);

@@ -66,9 +66,9 @@ Of the **54** offices that land on a `/contact/` hub, **50 / 54 (92.6%)** are re
 
 ## Decision: Zero-Scrape Runtime Navigation Strategy
 
-Runtime Senate automation **does not require a pre-scraped deep-link database**. Instead, use a generic State-to-Form flow driven directly by `senators_cfm.xml`:
+Runtime Senate automation **does not require a pre-scraped deep-link database** and uses **no backend server**: `examples/senators_cfm.xml` is downloaded locally with `curl` (`curl -sS -o examples/senators_cfm.xml https://www.senate.gov/general/contact_information/senators_cfm.xml`) and converted to `examples/senate-reps.js` whenever a refresh is desired, powering `examples/senate-contact-demo.html` directly via `<script src="senate-reps.js"></script>`. Instead, use a generic State-to-Form flow driven directly by `senators_cfm.xml`:
 
-1. **State Lookup:** User selects their state → look up the 2 sitting Senators and their `<email>` URLs from `senators_cfm.xml`.
+1. **State Lookup:** User selects their state → look up the 2 sitting Senators and their `<email>` URLs from `examples/senate-reps.js` (generated from `examples/senators_cfm.xml`).
 2. **Load & Detect Direct Form (0-Hop):** Load `<email>` inside the allowlisted `*.senate.gov` iframe and check for an active constituent form:
    - `div.amend-form-container`, `form[id^="gform_"]`, `form#initialForm`, `form#contactForm`,
    - any non-search, non-newsletter `<form>` containing a `<textarea>` or `>= 8` non-hidden controls (avoiding 5-field `/contact/` hub newsletter CF7 forms such as `sanders.senate.gov/contact/`), or

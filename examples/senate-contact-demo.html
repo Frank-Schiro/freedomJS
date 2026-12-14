@@ -1,0 +1,2049 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>freedomJS — U.S. Senate Contact Demo · Test My Senators (*.senate.gov)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    header {
+      padding: 9px 14px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .header-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .title {
+      font-weight: 700;
+      font-size: 14px;
+      color: #f8fafc;
+    }
+    .badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .badge.ok { background: #064e3b; color: #34d399; }
+    .badge.off { background: #7f1d1d; color: #fca5a5; }
+    .badge.chamber {
+      background: #1e3a8a;
+      color: #93c5fd;
+      border: 1px solid #3b82f6;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      font-size: 11px;
+    }
+    .senator-actions {
+      padding: 8px 12px 10px;
+      border-bottom: 1px solid #334155;
+      background: #0f172a;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .senator-actions-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #94a3b8;
+    }
+    .senator-btn-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .go-btn {
+      width: 100%;
+      background: #10b981;
+      color: #022c22;
+      font-weight: 700;
+      padding: 8px 10px;
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      text-align: left;
+      transition: background 0.15s ease, box-shadow 0.15s ease;
+    }
+    .go-btn:hover:not(:disabled) { background: #34d399; }
+    .go-btn.is-active {
+      background: #4f46e5;
+      color: #f8fafc;
+      box-shadow: 0 0 0 2px #818cf8;
+    }
+    .go-btn.is-done {
+      background: #065f46;
+      color: #d1fae5;
+      box-shadow: inset 0 0 0 1px #34d399;
+    }
+    .go-btn.is-done:hover:not(:disabled) {
+      background: #047857;
+    }
+    .senator-btn-status {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(2, 44, 34, 0.2);
+      flex-shrink: 0;
+    }
+    .go-btn.is-active .senator-btn-status {
+      background: rgba(255, 255, 255, 0.2);
+      color: #fff;
+    }
+    .go-btn.is-done .senator-btn-status {
+      background: rgba(52, 211, 153, 0.22);
+      color: #6ee7b7;
+    }
+    select, input[type="text"], input[type="url"], input[type="email"], textarea {
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 12px;
+      font-family: inherit;
+    }
+    select:focus, input:focus, textarea:focus {
+      outline: none;
+      border-color: #6366f1;
+    }
+    #pairingToken { width: 138px; font-family: monospace; font-size: 11px; color: #94a3b8; }
+    #stateSelect { min-width: 175px; font-weight: 600; }
+    #senatorSelect { min-width: 220px; }
+    #targetUrlInput {
+      flex: 1;
+      min-width: 220px;
+      font-family: monospace;
+      font-size: 11px;
+    }
+    .bar-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    button {
+      padding: 7px 11px;
+      border: none;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .primary { background: #4f46e5; color: #fff; }
+    .primary:hover:not(:disabled) { background: #4338ca; }
+    .connect { background: #0891b2; color: #fff; }
+    .connect:hover:not(:disabled) { background: #0e7490; }
+    .danger { background: #b91c1c; color: #fff; }
+    .danger:hover:not(:disabled) { background: #991b1b; }
+    .secondary { background: #334155; color: #f1f5f9; }
+    .secondary:hover:not(:disabled) { background: #475569; }
+    .toggle-headless { background: #0f766e; color: #f0fdfa; }
+    .toggle-headless:hover:not(:disabled) { background: #115e59; }
+    .toggle-headless.is-hidden { background: #d97706; color: #fffbeb; }
+    .toggle-headless.is-hidden:hover:not(:disabled) { background: #b45309; }
+    #status { font-size: 12px; color: #94a3b8; margin-left: 4px; }
+
+    .workspace {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+    aside {
+      width: 360px;
+      background: #111827;
+      border-right: 1px solid #334155;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .aside-head {
+      padding: 9px 12px;
+      border-bottom: 1px solid #1f2937;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: #cbd5e1;
+    }
+    .note {
+      padding: 8px 12px;
+      font-size: 11px;
+      line-height: 1.45;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      color: #cbd5e1;
+    }
+    .note strong { color: #fcd34d; }
+
+    details.profile-box {
+      border-bottom: 1px solid #1e293b;
+      background: #0f172a;
+    }
+    details.profile-box summary {
+      padding: 9px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #e2e8f0;
+      cursor: pointer;
+      user-select: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #172033;
+    }
+    details.profile-box summary:hover { background: #1e293b; }
+    details.profile-box summary .summary-hint {
+      font-size: 10px;
+      font-weight: 500;
+      color: #94a3b8;
+    }
+    .profile-grid {
+      padding: 10px 12px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      max-height: 290px;
+      overflow-y: auto;
+    }
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .field-group.full { grid-column: 1 / -1; }
+    .field-group label {
+      font-size: 10px;
+      font-weight: 600;
+      color: #94a3b8;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .field-group input,
+    .field-group select,
+    .field-group textarea {
+      width: 100%;
+      padding: 4px 7px;
+      font-size: 11px;
+    }
+    .field-group textarea {
+      resize: vertical;
+      min-height: 46px;
+      line-height: 1.35;
+    }
+
+    #stepList {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      margin: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .step {
+      padding: 7px 9px;
+      border-radius: 6px;
+      border: 1px solid #1f2937;
+      background: #0f172a;
+      font-size: 12px;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .step.stage {
+      background: #172033;
+      border-color: #334155;
+      padding: 6px 9px;
+    }
+    .step.running { border-color: #6366f1; background: #1e1b4b; }
+    .step.done { border-color: #065f46; background: #022c22; }
+    .step.skipped { border-color: #1f2937; background: #0b1220; opacity: 0.72; }
+    .step.warn { border-color: #92400e; background: #451a03; }
+    .step.error { border-color: #991b1b; background: #450a0a; }
+    .step-icon {
+      width: 16px;
+      text-align: center;
+      flex-shrink: 0;
+      font-weight: 700;
+    }
+    .step-body { min-width: 0; flex: 1; }
+    .step-label { font-weight: 600; color: #f8fafc; }
+    .step-val {
+      font-family: monospace;
+      font-size: 11px;
+      color: #94a3b8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .step-meta {
+      font-size: 10px;
+      color: #64748b;
+      margin-top: 2px;
+    }
+    .step.done .step-meta { color: #34d399; }
+    .step.skipped .step-meta { color: #64748b; }
+    .step.warn .step-meta { color: #fcd34d; }
+    .step.error .step-meta { color: #fca5a5; }
+    .step.stage .step-label { color: #38bdf8; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+
+    iframe {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: #fff;
+    }
+    .headless-panel {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 32px;
+      text-align: center;
+      background: #0b1120;
+      color: #cbd5e1;
+    }
+    .headless-panel.active { display: flex; }
+    .headless-badge {
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #38bdf8;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .headless-panel h2 {
+      margin: 4px 0 0;
+      font-size: 18px;
+      color: #f8fafc;
+    }
+    .headless-panel p {
+      margin: 0;
+      max-width: 460px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #94a3b8;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-row">
+      <span class="title">freedomJS — U.S. Senate Contact Demo</span>
+      <span class="badge chamber">Senate</span>
+      <span id="connBadge" class="badge off">Not Connected</span>
+      <button id="connectBtn" class="connect" type="button">Connect freedomJS</button>
+      <input id="pairingToken" type="text" readonly title="Token (auto-detected via window.freedomJSConfig)">
+      <select id="speedSelect" title="Pacing (respectful human-like delays)">
+        <option value="45" selected>Human Pace (45ms/char · ~600ms/field)</option>
+        <option value="70">Relaxed (70ms/char · ~900ms/field)</option>
+        <option value="20">Moderate (20ms/char · ~350ms/field)</option>
+      </select>
+      <button id="runBtn" class="primary" type="button" disabled>Run Generic Auto-Fill</button>
+      <button id="manualBtn" class="secondary" type="button" disabled>Manual Step</button>
+      <button id="stopBtn" class="danger" type="button" disabled>Stop</button>
+      <button id="reloadFrameBtn" class="secondary" type="button">Reload Iframe</button>
+      <button id="hideIframeBtn" class="toggle-headless" type="button">Hide Iframe (Headless)</button>
+      <span id="status"></span>
+    </div>
+
+    <div class="header-row">
+      <span class="bar-label">State</span>
+      <select id="stateSelect" title="Select your U.S. state to load your 2 sitting Senators"></select>
+      <span class="bar-label">Senator / URL</span>
+      <select id="senatorSelect" title="Choose one of the state's 2 Senators or enter any custom *.senate.gov URL"></select>
+      <input
+        id="targetUrlInput"
+        type="url"
+        placeholder="https://www.senator.senate.gov/contact/"
+        value=""
+      >
+      <button id="loadUrlBtn" class="secondary" type="button">Load URL</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside>
+      <details id="profileDetails" class="profile-box" open>
+        <summary>
+          <span>Constituent Profile (Senate)</span>
+          <span class="summary-hint">Pick state &amp; click a Senator below</span>
+        </summary>
+        <form id="constituentForm">
+          <div class="profile-grid">
+            <div class="field-group">
+              <label for="profPrefix">Prefix</label>
+              <input id="profPrefix" type="text" value="Dr.">
+            </div>
+            <div class="field-group">
+              <label for="profFirstName">First Name</label>
+              <input id="profFirstName" type="text" value="Alex">
+            </div>
+            <div class="field-group">
+              <label for="profMi">MI</label>
+              <input id="profMi" type="text" value="Q">
+            </div>
+            <div class="field-group">
+              <label for="profLastName">Last Name</label>
+              <input id="profLastName" type="text" value="Testperson">
+            </div>
+            <div class="field-group">
+              <label for="profSuffix">Suffix</label>
+              <input id="profSuffix" type="text" value="Jr.">
+            </div>
+            <div class="field-group">
+              <label for="profPhoneType">Phone Type</label>
+              <input id="profPhoneType" type="text" value="Standard voice telephone">
+            </div>
+            <div class="field-group full">
+              <label for="profOrganization">Organization (optional)</label>
+              <input id="profOrganization" type="text" value="" placeholder="Company / Organization (optional)">
+            </div>
+            <div class="field-group full">
+              <label for="profStreet">Street Address</label>
+              <input id="profStreet" type="text" value="200 E Santa Clara St">
+            </div>
+            <div class="field-group">
+              <label for="profAddress2">Address 2 (optional)</label>
+              <input id="profAddress2" type="text" value="" placeholder="Apt / Suite (optional)">
+            </div>
+            <div class="field-group">
+              <label for="profCity">City</label>
+              <input id="profCity" type="text" value="San Jose">
+            </div>
+            <div class="field-group">
+              <label for="profState">State (2-letter)</label>
+              <input id="profState" type="text" value="CA" maxlength="2">
+            </div>
+            <div class="field-group">
+              <label for="profCountry">Country</label>
+              <input id="profCountry" type="text" value="United States">
+            </div>
+            <div class="field-group">
+              <label for="profZip">ZIP Code</label>
+              <input id="profZip" type="text" value="95113">
+            </div>
+            <div class="field-group">
+              <label for="profZip4">ZIP+4 (optional)</label>
+              <input id="profZip4" type="text" value="0000" maxlength="4">
+            </div>
+            <div class="field-group full">
+              <label for="profEmail">Email</label>
+              <input id="profEmail" type="email" value="alex.testperson@example.com">
+            </div>
+            <div class="field-group full">
+              <label for="profPhone">Phone</label>
+              <input id="profPhone" type="text" value="202-555-0192">
+            </div>
+            <div class="field-group">
+              <label for="profTopic">Issue / Topic (optional)</label>
+              <input id="profTopic" type="text" value="Other">
+            </div>
+            <div class="field-group">
+              <label for="profWantResponse">Want Response? (optional)</label>
+              <select id="profWantResponse" style="width:100%;">
+                <option value="No" selected>No</option>
+                <option value="Yes">Yes</option>
+              </select>
+            </div>
+            <div class="field-group full">
+              <label for="profSubject">Subject</label>
+              <input id="profSubject" type="text" value="Constituent Test Message (Do Not Submit)">
+            </div>
+            <div class="field-group full">
+              <label for="profMessage">Message</label>
+              <textarea id="profMessage">This is an automated test demonstrating freedomJS write-only iframe form filling. Do not submit.</textarea>
+            </div>
+          </div>
+        </form>
+      </details>
+
+      <div class="senator-actions">
+        <div class="senator-actions-head">
+          <span id="senatorActionsTitle">Sitting Senators · California (CA)</span>
+          <span id="senatorActionsHint">Zero-scrape · 1 click</span>
+        </div>
+        <div class="senator-btn-row">
+          <button id="senatorBtn0" class="go-btn" type="button" disabled>
+            <span class="senator-btn-label">Run: Senator 1</span>
+            <span class="senator-btn-status">Ready</span>
+          </button>
+          <button id="senatorBtn1" class="go-btn" type="button" disabled>
+            <span class="senator-btn-label">Run: Senator 2</span>
+            <span class="senator-btn-status">Ready</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="aside-head">
+        <span>Generic Engine Log</span>
+        <span id="progressText">Idle</span>
+      </div>
+      <div class="note">
+        <strong>100% Fake Test Data · Write-Only Protocol · Never Auto-Submits.</strong>
+        Uses <code>LIST_FRAMES</code> + generic <code>CONGRESS_FORM_DATASET</code> 0-hop &amp; 1-hop hub navigation across <code>*.senate.gov</code>, then hands off via <code>manualStep</code>.
+      </div>
+      <ul id="stepList"></ul>
+    </aside>
+
+    <div id="headlessPanel" class="headless-panel">
+      <span class="headless-badge">Headless Mode · Iframe Hidden</span>
+      <h2>Running in the background</h2>
+      <p>
+        The <code id="headlessHostLabel">www.padilla.senate.gov</code> iframe is hidden (<code>display: none</code>).
+        Generic frame discovery, 1-hop hub navigation, and field filling continue headlessly; when a CAPTCHA or
+        <code>manualStep</code> review is reached, freedomJS pops up the extension modal automatically.
+      </p>
+    </div>
+
+    <iframe
+      id="targetFrame"
+      name="senate-contact-frame"
+      src="about:blank"
+      title="U.S. Senate Contact Form">
+    </iframe>
+  </div>
+
+  <script src="congress-questions.js"></script>
+  <script>
+    const REQUESTED_ALLOWLIST = ['*.senate.gov'];
+    const TOKEN_STORAGE_KEY = 'freedomjs_senate_contact_secret';
+
+    const STATE_NAMES = {
+      AL: 'Alabama', AK: 'Alaska', AZ: 'Arizona', AR: 'Arkansas', CA: 'California',
+      CO: 'Colorado', CT: 'Connecticut', DE: 'Delaware', FL: 'Florida', GA: 'Georgia',
+      HI: 'Hawaii', ID: 'Idaho', IL: 'Illinois', IN: 'Indiana', IA: 'Iowa',
+      KS: 'Kansas', KY: 'Kentucky', LA: 'Louisiana', ME: 'Maine', MD: 'Maryland',
+      MA: 'Massachusetts', MI: 'Michigan', MN: 'Minnesota', MS: 'Mississippi', MO: 'Missouri',
+      MT: 'Montana', NE: 'Nebraska', NV: 'Nevada', NH: 'New Hampshire', NJ: 'New Jersey',
+      NM: 'New Mexico', NY: 'New York', NC: 'North Carolina', ND: 'North Dakota', OH: 'Ohio',
+      OK: 'Oklahoma', OR: 'Oregon', PA: 'Pennsylvania', RI: 'Rhode Island', SC: 'South Carolina',
+      SD: 'South Dakota', TN: 'Tennessee', TX: 'Texas', UT: 'Utah', VT: 'Vermont',
+      VA: 'Virginia', WA: 'Washington', WV: 'West Virginia', WI: 'Wisconsin', WY: 'Wyoming'
+    };
+
+    // Live Senate directory (public-domain unitedstates/congress-legislators), fetched once and
+    // reduced to only the keys this page uses: state -> [{ name, party, state, url, bioguideId }].
+    // Replaces the former static senate-reps.js snapshot (senate.gov's own senators_cfm.xml has no
+    // CORS headers, so the GitHub Pages mirror is the only browser-friendly live source).
+    let SENATE_DIRECTORY = {};
+    let senateDirectoryReady = null;
+    function loadSenateDirectory() {
+      if (senateDirectoryReady) return senateDirectoryReady;
+      senateDirectoryReady = (async () => {
+        const res = await fetch('https://unitedstates.github.io/congress-legislators/legislators-current.json');
+        if (!res.ok) throw new Error(`Senate directory fetch failed (HTTP ${res.status})`);
+        const members = await res.json();
+        const dir = {};
+        for (const m of members) {
+          const term = m.terms && m.terms[m.terms.length - 1];
+          if (!term || term.type !== 'sen') continue;
+          const url = term.contact_form || (term.url ? `${term.url.replace(/\/+$/, '')}/contact` : '');
+          if (!url) continue;
+          const state = term.state;
+          (dir[state] = dir[state] || []).push({
+            name: m.name.official_full || `${m.name.first || ''} ${m.name.last || ''}`.trim(),
+            party: (term.party || '').charAt(0).toUpperCase(),
+            state,
+            url,
+            bioguideId: (m.id && m.id.bioguide) || ''
+          });
+        }
+        for (const list of Object.values(dir)) {
+          list.sort((a, b) => a.name.localeCompare(b.name));
+        }
+        SENATE_DIRECTORY = dir;
+        return dir;
+      })();
+      return senateDirectoryReady;
+    }
+
+    function getStateFullName(codeOrName) {
+      const clean = String(codeOrName || '').trim();
+      const upper = clean.toUpperCase();
+      return STATE_NAMES[upper] || clean;
+    }
+
+    function getStateCode(codeOrName) {
+      const clean = String(codeOrName || '').trim();
+      const upper = clean.toUpperCase();
+      if (STATE_NAMES[upper]) return upper;
+      const entry = Object.entries(STATE_NAMES).find(([, full]) => full.toLowerCase() === clean.toLowerCase());
+      return entry ? entry[0] : upper;
+    }
+
+    // Pairing secret persisted in localStorage
+    let secret = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!secret) {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      secret = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem(TOKEN_STORAGE_KEY, secret);
+    }
+
+    // Auto-detected by freedomJS on page load / toolbar icon click
+    window.freedomJSConfig = () => ({
+      token: secret,
+      allowlist: REQUESTED_ALLOWLIST
+    });
+
+    // DOM references
+    const tokenEl = document.getElementById('pairingToken');
+    const connBadge = document.getElementById('connBadge');
+    const statusEl = document.getElementById('status');
+    const frame = document.getElementById('targetFrame');
+    const runBtn = document.getElementById('runBtn');
+    const manualBtn = document.getElementById('manualBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const speedSelect = document.getElementById('speedSelect');
+    const stateSelect = document.getElementById('stateSelect');
+    const senatorSelect = document.getElementById('senatorSelect');
+    const targetUrlInput = document.getElementById('targetUrlInput');
+    const constituentForm = document.getElementById('constituentForm');
+    const profileDetails = document.getElementById('profileDetails');
+    const loadUrlBtn = document.getElementById('loadUrlBtn');
+    const stepListEl = document.getElementById('stepList');
+    const progressText = document.getElementById('progressText');
+    const hideIframeBtn = document.getElementById('hideIframeBtn');
+    const headlessPanel = document.getElementById('headlessPanel');
+    const headlessHostLabel = document.getElementById('headlessHostLabel');
+    const senatorActionsTitle = document.getElementById('senatorActionsTitle');
+    const senatorBtns = [
+      document.getElementById('senatorBtn0'),
+      document.getElementById('senatorBtn1')
+    ];
+
+    const profileInputs = {
+      prefix: document.getElementById('profPrefix'),
+      firstName: document.getElementById('profFirstName'),
+      mi: document.getElementById('profMi'),
+      lastName: document.getElementById('profLastName'),
+      suffix: document.getElementById('profSuffix'),
+      organization: document.getElementById('profOrganization'),
+      street: document.getElementById('profStreet'),
+      address2: document.getElementById('profAddress2'),
+      city: document.getElementById('profCity'),
+      state: document.getElementById('profState'),
+      country: document.getElementById('profCountry'),
+      zip: document.getElementById('profZip'),
+      zip4: document.getElementById('profZip4'),
+      email: document.getElementById('profEmail'),
+      phone: document.getElementById('profPhone'),
+      phoneType: document.getElementById('profPhoneType'),
+      topic: document.getElementById('profTopic'),
+      wantResponse: document.getElementById('profWantResponse'),
+      subject: document.getElementById('profSubject'),
+      message: document.getElementById('profMessage')
+    };
+
+    tokenEl.value = secret;
+
+    let wasConnected = false;
+    let isRunning = false;
+    let abortRun = false;
+    let iframeHidden = false;
+    let activeFrameTarget = null; // { frameId, host }
+    let currentStateCode = 'CA';
+    let activeSenatorIdx = null;
+    const completedSenatorKeys = new Set();
+
+    function getCurrentSenators() {
+      return Array.isArray(SENATE_DIRECTORY[currentStateCode]) ? SENATE_DIRECTORY[currentStateCode] : [];
+    }
+
+    function senatorKey(sen) {
+      return sen ? `${sen.state}:${sen.bioguideId || sen.name}` : '';
+    }
+
+    function populateStateSelect() {
+      const sortedCodes = Object.entries(STATE_NAMES)
+        .filter(([code]) => Array.isArray(SENATE_DIRECTORY[code]) && SENATE_DIRECTORY[code].length > 0)
+        .sort((a, b) => a[1].localeCompare(b[1]));
+
+      stateSelect.innerHTML = '';
+      for (const [code, fullName] of sortedCodes) {
+        const opt = document.createElement('option');
+        opt.value = code;
+        opt.textContent = `${fullName} (${code})`;
+        stateSelect.appendChild(opt);
+      }
+      stateSelect.value = currentStateCode;
+    }
+
+    function updateSenatorControls({ updateUrl = true, loadFrame = false } = {}) {
+      const senators = getCurrentSenators();
+      const stateName = getStateFullName(currentStateCode);
+      senatorActionsTitle.textContent = `Sitting Senators · ${stateName} (${currentStateCode})`;
+
+      // Rebuild top-bar Senator selector
+      senatorSelect.innerHTML = '';
+      senators.forEach((sen, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        opt.textContent = `Sen. ${sen.name} (${sen.party}-${sen.state})`;
+        senatorSelect.appendChild(opt);
+      });
+      const customOpt = document.createElement('option');
+      customOpt.value = 'custom';
+      customOpt.textContent = 'Custom *.senate.gov URL…';
+      senatorSelect.appendChild(customOpt);
+
+      // Update the two dedicated action buttons
+      senatorBtns.forEach((btn, idx) => {
+        const sen = senators[idx];
+        const labelEl = btn.querySelector('.senator-btn-label');
+        const statusBadgeEl = btn.querySelector('.senator-btn-status');
+        btn.classList.remove('is-active', 'is-done');
+
+        if (!sen) {
+          labelEl.textContent = `Senator ${idx + 1} unavailable`;
+          statusBadgeEl.textContent = '—';
+          btn.disabled = true;
+          btn.title = '';
+          return;
+        }
+
+        const key = senatorKey(sen);
+        const isActive = isRunning && activeSenatorIdx === idx;
+        const isDone = completedSenatorKeys.has(key);
+
+        labelEl.textContent = `Run: Sen. ${sen.name} (${sen.party})`;
+        if (isActive) {
+          btn.classList.add('is-active');
+          statusBadgeEl.textContent = 'Running…';
+        } else if (isDone) {
+          btn.classList.add('is-done');
+          statusBadgeEl.textContent = 'Done ✓';
+        } else {
+          statusBadgeEl.textContent = 'Go';
+        }
+        btn.disabled = !wasConnected || isRunning;
+        btn.title = sen.url;
+      });
+
+      if (updateUrl && senators[0]) {
+        targetUrlInput.value = senators[0].url;
+        senatorSelect.value = '0';
+        headlessHostLabel.textContent = getTargetHost() || '*.senate.gov';
+        if (loadFrame && wasConnected && !isRunning) {
+          abortRun = true;
+          clearStepLog();
+          loadTargetFrame();
+        }
+      } else {
+        syncSenatorSelectFromUrl(targetUrlInput.value.trim());
+      }
+    }
+
+    function syncSenatorSelectFromUrl(urlStr) {
+      const senators = getCurrentSenators();
+      const idx = senators.findIndex(s => s.url === urlStr);
+      senatorSelect.value = idx >= 0 ? String(idx) : 'custom';
+    }
+
+    function setSelectedState(code, { syncInput = true, syncDropdown = true, loadFrame = false } = {}) {
+      const norm = getStateCode(code);
+      if (!SENATE_DIRECTORY[norm] || !SENATE_DIRECTORY[norm].length) return false;
+      currentStateCode = norm;
+      if (syncDropdown) stateSelect.value = norm;
+      if (syncInput && profileInputs.state.value.trim().toUpperCase() !== norm) {
+        profileInputs.state.value = norm;
+      }
+      updateSenatorControls({ updateUrl: true, loadFrame });
+      return true;
+    }
+
+    function readProfile() {
+      const rawState = profileInputs.state.value.trim() || currentStateCode;
+      return {
+        prefix: profileInputs.prefix.value.trim(),
+        firstName: profileInputs.firstName.value.trim(),
+        mi: profileInputs.mi.value.trim(),
+        lastName: profileInputs.lastName.value.trim(),
+        suffix: profileInputs.suffix.value.trim(),
+        organization: profileInputs.organization.value.trim(),
+        street: profileInputs.street.value.trim(),
+        address2: profileInputs.address2.value.trim(),
+        city: profileInputs.city.value.trim(),
+        stateCode: getStateCode(rawState),
+        stateName: getStateFullName(rawState),
+        country: profileInputs.country.value.trim() || 'United States',
+        zip: profileInputs.zip.value.trim(),
+        zip4: profileInputs.zip4.value.trim() || '0000',
+        email: profileInputs.email.value.trim(),
+        phone: profileInputs.phone.value.trim(),
+        phoneType: profileInputs.phoneType.value.trim(),
+        topic: profileInputs.topic.value.trim() || 'Other',
+        wantResponse: profileInputs.wantResponse.value || 'No',
+        subject: profileInputs.subject.value.trim(),
+        message: profileInputs.message.value.trim()
+      };
+    }
+
+    function getTargetUrl() {
+      return targetUrlInput.value.trim();
+    }
+
+    function getTargetHost() {
+      try {
+        return new URL(getTargetUrl()).hostname;
+      } catch (_) {
+        return '';
+      }
+    }
+
+    function isUrlAllowed(urlStr) {
+      try {
+        const u = new URL(urlStr);
+        if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+        const h = u.hostname.toLowerCase();
+        return h.endsWith('.senate.gov') || h === 'senate.gov';
+      } catch (_) {
+        return false;
+      }
+    }
+
+    // Dynamic Step Log UI
+    function clearStepLog() {
+      stepListEl.innerHTML = '';
+      progressText.textContent = 'Idle';
+    }
+
+    function addStepLog(label, valueText, state = 'running', metaText = '') {
+      const li = document.createElement('li');
+      li.className = `step ${state}`;
+      const icon = state === 'stage' ? '◆'
+        : state === 'running' ? '▶'
+        : state === 'done' ? '✓'
+        : state === 'skipped' ? '–'
+        : state === 'warn' ? '!'
+        : state === 'error' ? '✕'
+        : '○';
+
+      const iconSpan = document.createElement('span');
+      iconSpan.className = 'step-icon';
+      iconSpan.textContent = icon;
+
+      const body = document.createElement('div');
+      body.className = 'step-body';
+
+      const labelDiv = document.createElement('div');
+      labelDiv.className = 'step-label';
+      labelDiv.textContent = label;
+      body.appendChild(labelDiv);
+
+      if (valueText) {
+        const valDiv = document.createElement('div');
+        valDiv.className = 'step-val';
+        valDiv.textContent = valueText;
+        body.appendChild(valDiv);
+      }
+
+      const metaDiv = document.createElement('div');
+      metaDiv.className = 'step-meta';
+      metaDiv.textContent = metaText;
+      body.appendChild(metaDiv);
+
+      li.appendChild(iconSpan);
+      li.appendChild(body);
+      stepListEl.appendChild(li);
+      li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      return li;
+    }
+
+    function updateStepLog(li, state, metaText) {
+      li.className = `step ${state}`;
+      const icon = state === 'stage' ? '◆'
+        : state === 'running' ? '▶'
+        : state === 'done' ? '✓'
+        : state === 'skipped' ? '–'
+        : state === 'warn' ? '!'
+        : state === 'error' ? '✕'
+        : '○';
+      li.querySelector('.step-icon').textContent = icon;
+      li.querySelector('.step-meta').textContent = metaText;
+      li.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+
+    // freedomJS postMessage bridge
+    let reqSeq = 0;
+    const pending = new Map();
+
+    window.addEventListener('message', event => {
+      if (event.source !== window) return;
+      const msg = event.data;
+      if (!msg) return;
+      if (msg.channel === 'FREEDOMJS_READY') {
+        checkConnection();
+        return;
+      }
+      if (msg.channel === 'FREEDOMJS_CONNECT_COMPLETE') {
+        statusEl.textContent = msg.approved ? 'Approved in freedomJS!' : 'Connection declined in freedomJS';
+        if (msg.approved) checkConnection();
+        return;
+      }
+      if (msg.channel === 'FREEDOMJS_CAPTCHA_EVENT') {
+        if (msg.state === 'waiting') {
+          statusEl.textContent = `CAPTCHA (${msg.provider || 'unknown'}) detected — solve in the freedomJS modal to continue…`;
+        } else if (msg.state === 'solved') {
+          statusEl.textContent = `CAPTCHA (${msg.provider || 'unknown'}) solved — resuming automation!`;
+        } else if (msg.state === 'cancelled') {
+          statusEl.textContent = 'CAPTCHA modal cancelled by user.';
+        } else if (msg.state === 'timeout') {
+          statusEl.textContent = 'CAPTCHA solve timed out.';
+        }
+        return;
+      }
+      if (msg.channel === 'FREEDOMJS_MANUAL_EVENT') {
+        if (msg.state === 'waiting') {
+          statusEl.textContent = 'Manual step open in freedomJS modal — waiting for user…';
+        } else if (msg.state === 'completed') {
+          statusEl.textContent = 'Manual step completed — resuming!';
+        } else if (msg.state === 'cancelled') {
+          statusEl.textContent = 'Manual step cancelled by user.';
+        } else if (msg.state === 'timeout') {
+          statusEl.textContent = 'Manual step timed out.';
+        }
+        return;
+      }
+      if (msg.channel === 'FREEDOMJS_RES' && pending.has(msg.id)) {
+        const { resolve, timer } = pending.get(msg.id);
+        clearTimeout(timer);
+        pending.delete(msg.id);
+        resolve(msg);
+      }
+    });
+
+    function freedomRequest(body, timeoutMs = 15000) {
+      return new Promise(resolve => {
+        const id = `req-${++reqSeq}`;
+        const timer = setTimeout(() => {
+          pending.delete(id);
+          resolve({ ok: false, error: 'No response from freedomJS (is it installed & paired?)' });
+        }, timeoutMs);
+        pending.set(id, { resolve, timer });
+        window.postMessage(
+          { channel: 'FREEDOMJS_REQ', id, token: secret, ...body },
+          window.location.origin
+        );
+      });
+    }
+
+    function sleep(ms) {
+      return new Promise(r => setTimeout(r, ms));
+    }
+
+    function humanPause(baseMs, jitterMs = 200) {
+      const wait = Math.max(0, Math.round(baseMs + Math.random() * jitterMs));
+      return sleep(wait);
+    }
+
+    function getFieldPauseMs(charDelay) {
+      if (charDelay >= 65) return 800;
+      if (charDelay >= 40) return 500;
+      return 300;
+    }
+
+    function setIframeHidden(hidden) {
+      iframeHidden = Boolean(hidden);
+      frame.style.display = iframeHidden ? 'none' : '';
+      headlessPanel.classList.toggle('active', iframeHidden);
+      hideIframeBtn.textContent = iframeHidden ? 'Show Iframe' : 'Hide Iframe (Headless)';
+      hideIframeBtn.classList.toggle('is-hidden', iframeHidden);
+    }
+
+    function loadTargetFrame() {
+      const url = getTargetUrl();
+      if (!isUrlAllowed(url)) {
+        statusEl.textContent = 'URL must be on *.senate.gov.';
+        return false;
+      }
+      headlessHostLabel.textContent = getTargetHost() || '*.senate.gov';
+      activeFrameTarget = null;
+      frame.src = url;
+      statusEl.textContent = `Loading ${getTargetHost()}…`;
+      return true;
+    }
+
+    function syncButtonsState() {
+      runBtn.disabled = !wasConnected || isRunning;
+      manualBtn.disabled = !wasConnected;
+      stopBtn.disabled = !isRunning;
+      updateSenatorControls({ updateUrl: false, loadFrame: false });
+    }
+
+    async function checkConnection() {
+      const res = await freedomRequest({ command: 'PING' }, 1500);
+      if (res.ok && res.connected) {
+        const hrs = Math.max(0, (res.expiresAt - Date.now()) / 3600000).toFixed(1);
+        const scope = res.allowlist?.length ? res.allowlist.join(', ') : 'all';
+        connBadge.textContent = `Connected (${hrs}h · ${scope})`;
+        connBadge.className = 'badge ok';
+
+        if (!wasConnected) {
+          wasConnected = true;
+          statusEl.textContent = 'Connected! Loading Senate contact page…';
+          loadTargetFrame();
+        }
+        syncButtonsState();
+      } else {
+        wasConnected = false;
+        connBadge.textContent = 'Not Connected';
+        connBadge.className = 'badge off';
+        statusEl.textContent = res.error || 'Click "Connect freedomJS" to approve *.senate.gov';
+        syncButtonsState();
+      }
+      return res;
+    }
+
+    // -------------------------------------------------------------------------
+    // Generic Multi-Stage Engine Helpers (shared CONGRESS_FORM_DATASET engine)
+    // -------------------------------------------------------------------------
+
+    function frameAction(target, payload, timeoutMs = 15000) {
+      const cmd = { command: 'IFRAME_ACTION', ...payload };
+      if (target && typeof target.frameId === 'number') {
+        cmd.frameId = target.frameId;
+      } else if (target && target.host) {
+        cmd.iframeUrl = target.host;
+      } else if (getTargetHost()) {
+        cmd.iframeUrl = getTargetHost();
+      }
+      return freedomRequest(cmd, timeoutMs);
+    }
+
+    // Frame Discovery via LIST_FRAMES:
+    // Finds the active allowlisted subframe (including nested iframes like outreach.senate.gov/iqextranet)
+    // that contains visible inputs, falling back to hostname match or first allowlisted frame.
+    async function discoverActiveFrame(timeoutMs = 15000) {
+      const deadline = Date.now() + timeoutMs;
+      const preferredHost = getTargetHost().toLowerCase();
+
+      while (Date.now() < deadline && !abortRun) {
+        const listRes = await freedomRequest({ command: 'LIST_FRAMES' }, 4000);
+        if (listRes.ok && Array.isArray(listRes.frames) && listRes.frames.length > 0) {
+          const frames = listRes.frames;
+          const ordered = [...frames].sort((a, b) => {
+            const aHost = (a.host || '').toLowerCase() === preferredHost ? 1 : 0;
+            const bHost = (b.host || '').toLowerCase() === preferredHost ? 1 : 0;
+            const aNested = a.parentFrameId && a.parentFrameId !== 0 ? 1 : 0;
+            const bNested = b.parentFrameId && b.parentFrameId !== 0 ? 1 : 0;
+            return (bNested - aNested) || (bHost - aHost);
+          });
+
+          for (const f of ordered) {
+            if (abortRun) return null;
+            const probe = await frameAction(f, {
+              action: 'exists',
+              selector: 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]), select, textarea',
+              visible: true
+            }, 2500);
+            if (probe.ok && probe.exists) {
+              activeFrameTarget = f;
+              return f;
+            }
+          }
+
+          const byHost = frames.find(f => (f.host || '').toLowerCase() === preferredHost);
+          if (byHost) {
+            activeFrameTarget = byHost;
+            return byHost;
+          }
+
+          activeFrameTarget = frames[0];
+          return frames[0];
+        }
+        await sleep(500);
+      }
+      return null;
+    }
+
+    const DATASET = window.CONGRESS_FORM_DATASET;
+    const MAX_WIZARD_PAGES = DATASET.maxWizardPages || 6;
+    const GATE_SUBMIT_MAX_FILLED = DATASET.gateSubmitMaxFilled || 5;
+
+    const NON_RADIO_CONTROL_SELECTOR = [
+      'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="search"]):not([type="radio"]):not([disabled]):not([readonly]):not([name*="captcha" i]):not([id*="captcha" i]):not([name*="honeypot" i]):not([role="searchbox"]):not(.select2-search__field):not([aria-hidden="true"])',
+      'select:not([disabled]):not([aria-hidden="true"])',
+      'textarea:not([disabled]):not([readonly]):not([name*="captcha" i]):not([id*="captcha" i]):not([aria-hidden="true"])'
+    ].join(', ');
+
+    const RADIO_CONTROL_SELECTOR = 'input[type="radio"]:not([disabled]):not([aria-hidden="true"])';
+    const INVALID_CONTROL_SELECTOR = 'input:invalid:not([type="hidden"]):not([disabled]), select:invalid:not([disabled]), textarea:invalid:not([disabled])';
+
+    async function findUniqueCandidate(target, q, formScope, value, labelValue) {
+      const allowMultiple = q.kind === 'yesno';
+      let sawAmbiguous = false;
+      let ambiguousCount = 0;
+
+      for (const spec of q.candidates) {
+        if (abortRun) return { spec: null, alreadyFilled: false, ambiguous: false, count: 0 };
+        const scoped = formScope && !spec.within ? { within: formScope, ...spec } : spec;
+        const res = await frameAction(target, { action: 'exists', ...scoped }, 2500);
+        if (!res.ok || !res.exists) continue;
+
+        const count = typeof res.count === 'number' ? res.count : 1;
+        if (count === 1 || allowMultiple) {
+          const filled = allowMultiple
+            ? false
+            : await isFieldAlreadyFilled(target, scoped, q.kind, value, labelValue, { checked: q.checked });
+          return { spec: scoped, alreadyFilled: filled, ambiguous: false, count };
+        }
+
+        if (count <= 6) {
+          const unfilledIndices = [];
+          for (let i = 0; i < count; i++) {
+            const idxSpec = { ...scoped, index: i };
+            const filled = await isFieldAlreadyFilled(target, idxSpec, q.kind, value, labelValue, { checked: q.checked });
+            if (!filled) unfilledIndices.push(i);
+          }
+          if (unfilledIndices.length === 1) {
+            return { spec: { ...scoped, index: unfilledIndices[0] }, alreadyFilled: false, ambiguous: false, count };
+          }
+          if (unfilledIndices.length === 0) {
+            return { spec: scoped, alreadyFilled: true, ambiguous: false, count };
+          }
+          sawAmbiguous = true;
+          ambiguousCount = unfilledIndices.length;
+        } else {
+          sawAmbiguous = true;
+          ambiguousCount = count;
+        }
+      }
+      return { spec: null, alreadyFilled: false, ambiguous: sawAmbiguous, count: ambiguousCount };
+    }
+
+    async function findFirstButton(target, candidates, formScope) {
+      for (const spec of candidates) {
+        if (abortRun) return null;
+        const scoped = formScope && !spec.within ? { within: formScope, ...spec } : spec;
+        const res = await frameAction(target, { action: 'exists', ...scoped }, 2500);
+        if (res.ok && res.exists) return scoped;
+      }
+      return null;
+    }
+
+    async function detectContactFormScope(target) {
+      for (const scopeSel of DATASET.formScopes) {
+        if (abortRun) return undefined;
+        const res = await frameAction(target, {
+          action: 'exists',
+          within: scopeSel,
+          selector: `${NON_RADIO_CONTROL_SELECTOR}, ${RADIO_CONTROL_SELECTOR}`,
+          visible: true
+        }, 2500);
+        if (res.ok && res.exists) return scopeSel;
+      }
+      return undefined;
+    }
+
+    async function isFieldAlreadyFilled(target, spec, kind, value, labelValue, extra = {}) {
+      if (kind === 'text') {
+        const ver = await frameAction(target, { action: 'verify', ...spec, expected: '' }, 3000);
+        return Boolean(ver.ok && !ver.matched);
+      }
+      if (kind === 'dropdown' || kind === 'state') {
+        const v1 = await frameAction(target, { action: 'verify', ...spec, expected: value }, 3000);
+        if (v1.ok && v1.matched) return true;
+        if (labelValue && labelValue !== value) {
+          const v2 = await frameAction(target, { action: 'verify', ...spec, expected: labelValue }, 3000);
+          if (v2.ok && v2.matched) return true;
+        }
+        return false;
+      }
+      if (kind === 'checkbox') {
+        const want = extra.checked !== undefined ? Boolean(extra.checked) : value === 'true';
+        const ver = await frameAction(target, { action: 'verify', ...spec, checked: want }, 3000);
+        return Boolean(ver.ok && ver.matched);
+      }
+      return false;
+    }
+
+    async function checkExtraOrUnfilledFields(target, formScope, { nonRadioHandled, radioGroupsHandled, failedCount }) {
+      if (failedCount > 0) {
+        return { hasExtra: true, reason: `${failedCount} matched field(s) failed to fill/verify` };
+      }
+
+      const scopeArg = formScope ? { within: formScope } : {};
+
+      const totalNonRadio = await frameAction(target, {
+        action: 'exists',
+        ...scopeArg,
+        selector: NON_RADIO_CONTROL_SELECTOR,
+        visible: true
+      }, 3000);
+      if (totalNonRadio.ok && totalNonRadio.count > nonRadioHandled) {
+        const diff = totalNonRadio.count - nonRadioHandled;
+        return { hasExtra: true, reason: `${diff} extra/unhandled visible field(s) (${nonRadioHandled}/${totalNonRadio.count} handled)` };
+      }
+
+      if (radioGroupsHandled === 0) {
+        const extraRadio = await frameAction(target, {
+          action: 'exists',
+          ...scopeArg,
+          selector: RADIO_CONTROL_SELECTOR,
+          visible: true
+        }, 2500);
+        if (extraRadio.ok && extraRadio.count > 0) {
+          return { hasExtra: true, reason: `Unhandled radio button group (${extraRadio.count} options) detected` };
+        }
+      }
+
+      const invalidCheck = await frameAction(target, {
+        action: 'exists',
+        ...scopeArg,
+        selector: INVALID_CONTROL_SELECTOR,
+        visible: true
+      }, 2500);
+      if (invalidCheck.ok && invalidCheck.count > 0) {
+        return { hasExtra: true, reason: `${invalidCheck.count} required (:invalid) field(s) still unfilled` };
+      }
+
+      return { hasExtra: false, reason: '' };
+    }
+
+    async function fillMatchedField(target, spec, kind, value, labelValue, delay, extra = {}) {
+      await frameAction(target, { action: 'scroll', ...spec, block: 'center' }, 4000);
+
+      if (kind === 'checkbox') {
+        const want = extra.checked !== undefined ? Boolean(extra.checked) : value === 'true';
+        const chkRes = await frameAction(target, { action: 'check', ...spec, checked: want }, 6000);
+        return chkRes.ok ? { ok: true, method: 'check' } : { ok: false, error: chkRes.error || 'check failed' };
+      }
+
+      if (kind === 'yesno') {
+        const wantYes = String(value || '').toLowerCase() === 'yes';
+        const selRes = await frameAction(target, { action: 'select', ...spec, value, label: value }, 5000);
+        if (selRes.ok) return { ok: true, method: 'select' };
+        const baseScope = spec.within ? { within: spec.within } : {};
+        const hasRadios = await frameAction(target, { action: 'exists', ...baseScope, selector: RADIO_CONTROL_SELECTOR, visible: true }, 2500);
+        if (hasRadios.ok && hasRadios.exists) {
+          const radioCandidates = [];
+          if (spec.labelText) {
+            radioCandidates.push({
+              ...baseScope,
+              labelText: spec.labelText,
+              selector: wantYes
+                ? 'input[type="radio"][value*="yes" i], input[type="radio"][value="1"], input[type="radio"][value*="respond" i]'
+                : 'input[type="radio"][value*="no" i], input[type="radio"][value="0"], input[type="radio"][value*="comment" i]',
+              visible: true
+            });
+          }
+          radioCandidates.push(
+            wantYes
+              ? { ...baseScope, selector: 'input[type="radio"][value*="yes" i], input[type="radio"][value="1"], input[type="radio"][value*="respond" i]', visible: true }
+              : { ...baseScope, selector: 'input[type="radio"][value*="no" i], input[type="radio"][value="0"], input[type="radio"][value*="comment" i]', visible: true },
+            wantYes
+              ? { ...baseScope, labelText: 'Yes', visible: true }
+              : { ...baseScope, labelText: 'No', visible: true }
+          );
+          for (const rc of radioCandidates) {
+            const rChk = await frameAction(target, { action: 'check', ...rc, checked: true }, 4000);
+            if (rChk.ok) return { ok: true, method: 'radio' };
+          }
+        }
+        const cChk = await frameAction(target, { action: 'check', ...spec, checked: wantYes }, 4000);
+        if (cChk.ok) return { ok: true, method: 'check' };
+        return { ok: false, error: 'yes/no control not matched' };
+      }
+
+      if (kind === 'topic') {
+        const choices = [value, ...(Array.isArray(extra.fallbacks) ? extra.fallbacks : [])].filter(Boolean);
+        for (const choice of choices) {
+          const selRes = await frameAction(target, { action: 'select', ...spec, label: choice, value: choice }, 5000);
+          if (selRes.ok) return { ok: true, method: `select (${choice})` };
+        }
+        await frameAction(target, { action: 'click', ...spec, synthetic: true }, 4000);
+        await sleep(350);
+        for (const choice of choices) {
+          const optClick = await frameAction(target, {
+            action: 'click',
+            selector: '[role="option"], [role="menuitem"], [role="listbox"] li, [role="listbox"] button, [role="listbox"] > div, li[class*="option" i], button[class*="option" i]',
+            text: choice,
+            visible: true
+          }, 3000);
+          if (optClick.ok) return { ok: true, method: `custom-dropdown (${choice})` };
+        }
+        const ssRes = await frameAction(target, { action: 'searchSelect', ...spec, value: choices[0] || 'Other', timeoutMs: 4000 }, 8000);
+        if (ssRes.ok) return { ok: true, method: 'searchSelect' };
+        return { ok: false, error: 'topic option not matched' };
+      }
+
+      if (kind === 'dropdown' || kind === 'state') {
+        const attempts = [];
+        if (kind === 'state') {
+          attempts.push({ value, label: labelValue });
+          attempts.push({ label: value });
+          attempts.push({ value: labelValue });
+        } else {
+          attempts.push({ value });
+          if (labelValue) attempts.push({ label: labelValue });
+          const stripped = String(value || '').replace(/\.+$/, '');
+          if (stripped && stripped !== value) {
+            attempts.push({ value: stripped, label: stripped });
+          }
+        }
+
+        for (const att of attempts) {
+          const selRes = await frameAction(target, { action: 'select', ...spec, ...att }, 8000);
+          if (selRes.ok) {
+            const ver1 = await frameAction(target, { action: 'verify', ...spec, expected: value }, 4000);
+            if (ver1.ok && ver1.matched) return { ok: true, method: 'select' };
+            if (labelValue && labelValue !== value) {
+              const ver2 = await frameAction(target, { action: 'verify', ...spec, expected: labelValue }, 4000);
+              if (ver2.ok && ver2.matched) return { ok: true, method: 'select' };
+            }
+            return { ok: true, method: 'select' };
+          }
+        }
+
+        await frameAction(target, { action: 'click', ...spec, synthetic: true }, 4000);
+        await sleep(350);
+        const optChoices = [...new Set([labelValue, value, String(value || '').replace(/\.+$/, '')].filter(Boolean))];
+        for (const ch of optChoices) {
+          const optClick = await frameAction(target, {
+            action: 'click',
+            selector: '[role="option"], [role="menuitem"], [role="listbox"] li, [role="listbox"] button, [role="listbox"] > div, li[class*="option" i], button[class*="option" i]',
+            text: ch,
+            visible: true
+          }, 3000);
+          if (optClick.ok) return { ok: true, method: 'custom-dropdown' };
+        }
+
+        const searchQuery = labelValue || value;
+        const ssRes = await frameAction(target, {
+          action: 'searchSelect',
+          ...spec,
+          value: searchQuery,
+          timeoutMs: 4000
+        }, 8000);
+        if (ssRes.ok) {
+          return { ok: true, method: 'searchSelect' };
+        }
+
+        const fillRes = await frameAction(target, {
+          action: 'fill',
+          ...spec,
+          value,
+          delay
+        }, 12000);
+        if (fillRes.ok) {
+          const verRes = await frameAction(target, { action: 'verify', ...spec, expected: value }, 4000);
+          if (verRes.ok && verRes.matched) return { ok: true, method: 'fill' };
+        }
+
+        return { ok: false, error: 'select/searchSelect failed' };
+      }
+
+      const fillRes = await frameAction(target, {
+        action: 'fill',
+        ...spec,
+        value,
+        delay
+      }, 25000);
+      if (!fillRes.ok) {
+        return { ok: false, error: fillRes.error || 'fill failed' };
+      }
+      if (extra.key === 'street') {
+        await sleep(500);
+        const pacExists = await frameAction(target, { action: 'exists', selector: '.pac-item', visible: true }, 2000);
+        if (pacExists.ok && pacExists.exists) {
+          await frameAction(target, { action: 'click', selector: '.pac-item', text: extra.city || value, visible: true, synthetic: true }, 3000)
+            .then(async r => {
+              if (!r.ok) await frameAction(target, { action: 'click', selector: '.pac-item', visible: true, synthetic: true }, 3000);
+            });
+          return { ok: true, method: 'fill+autocomplete' };
+        }
+      }
+      const verRes = await frameAction(target, {
+        action: 'verify',
+        ...spec,
+        expected: value
+      }, 5000);
+      if (verRes.ok && verRes.matched) {
+        return { ok: true, method: 'fill' };
+      }
+      return { ok: false, error: 'verify mismatch' };
+    }
+
+    async function dismissWelcomeOverlay(target) {
+      for (const spec of DATASET.overlayCloseSelectors) {
+        const ex = await frameAction(target, { action: 'exists', ...spec }, 2000);
+        if (ex.ok && ex.exists) {
+          await frameAction(target, { action: 'click', ...spec }, 3000);
+          await sleep(400);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    async function runCaptchaCheck(target, stageLabel) {
+      const li = addStepLog(stageLabel, 'detectCaptcha → solveCaptcha', 'running', 'Checking for CAPTCHA…');
+      const detRes = await frameAction(target, { action: 'detectCaptcha' }, 10000);
+      if (!detRes.ok) {
+        updateStepLog(li, 'warn', detRes.error || 'detectCaptcha unavailable');
+        return { ok: true, aborted: false };
+      }
+      if (!detRes.detected || detRes.solved) {
+        updateStepLog(li, 'done', detRes.detected ? `${detRes.provider} already solved ✓` : 'No CAPTCHA detected ✓');
+        return { ok: true, aborted: false };
+      }
+
+      updateStepLog(li, 'running', `${detRes.provider} detected — waiting in modal…`);
+      statusEl.textContent = `Detected ${detRes.provider} — complete it in the freedomJS modal…`;
+
+      const solveRes = await frameAction(target, {
+        action: 'solveCaptcha',
+        timeoutMs: 300000
+      }, 310000);
+
+      if (solveRes.ok && solveRes.solved) {
+        updateStepLog(li, 'done', `${solveRes.provider || detRes.provider} solved ✓`);
+        return { ok: true, aborted: false };
+      }
+      const reason = solveRes.cancelled ? 'Cancelled by user' : (solveRes.error || 'Not solved');
+      updateStepLog(li, 'error', reason);
+      statusEl.textContent = `Stopped at CAPTCHA: ${reason}`;
+      return { ok: false, aborted: true };
+    }
+
+    async function runDatasetPagePass(target, profile, delay, formScope, pageNum) {
+      const pageLabel = `Page ${pageNum}`;
+      const scopeArg = formScope ? { within: formScope } : {};
+      const cityOrZipCheck = await frameAction(target, {
+        action: 'exists',
+        ...scopeArg,
+        selector: 'input[name*="city" i], input[name*="locality" i], input[name*="zip" i], input[name*="postal" i]',
+        visible: true
+      }, 2500);
+      const isSingleFieldGate = Boolean(cityOrZipCheck.ok && !cityOrZipCheck.exists);
+
+      let filledCount = 0;
+      let alreadyFilledCount = 0;
+      let nonRadioHandled = 0;
+      let radioGroupsHandled = 0;
+      let failedCount = 0;
+      let anchorSpec = null;
+      let messageFilledOnPage = false;
+      let ranAutocompleteGate = false;
+
+      for (const q of DATASET.questions) {
+        if (abortRun) break;
+
+        const value = q.kind === 'checkbox'
+          ? String(Boolean(q.checked))
+          : (q.profileKey ? profile[q.profileKey] : '');
+        const labelValue = q.labelProfileKey ? profile[q.labelProfileKey] : value;
+        if (q.kind !== 'checkbox' && !value) continue;
+
+        const match = await findUniqueCandidate(target, q, formScope, value, labelValue);
+        if (!match.spec) {
+          if (match.ambiguous) {
+            addStepLog(q.label, value, 'warn', `Ambiguous selector (${match.count} unfilled matches) — skipped`);
+          }
+          continue;
+        }
+
+        const matchedSpec = match.spec;
+
+        if (match.alreadyFilled) {
+          alreadyFilledCount++;
+          nonRadioHandled++;
+          if (q.key === 'message') messageFilledOnPage = true;
+          addStepLog(q.label, value, 'skipped', 'Already filled (skipped)');
+          continue;
+        }
+
+        if (q.autocomplete && isSingleFieldGate) {
+          const fullAddr = [profile.street, profile.city, profile.stateCode, profile.zip].filter(Boolean).join(', ');
+          const li = addStepLog(q.label, fullAddr, 'running', 'Typing full address for autocomplete…');
+          statusEl.textContent = `${pageLabel}: autocomplete ${q.label}…`;
+          await frameAction(target, { action: 'scroll', ...matchedSpec, block: 'center' }, 4000);
+          await frameAction(target, { action: 'fill', ...matchedSpec, value: fullAddr, delay }, 20000);
+          const pacWait = await frameAction(target, { action: 'waitFor', selector: '.pac-item', visible: true, timeoutMs: 4000 }, 5000);
+          if (pacWait.ok && pacWait.found) {
+            await frameAction(target, { action: 'pressKey', ...matchedSpec, key: 'ArrowDown' }, 2000);
+            await sleep(250);
+            await frameAction(target, { action: 'pressKey', ...matchedSpec, key: 'Enter', noSubmit: true }, 2000);
+            await sleep(900);
+            filledCount++;
+            nonRadioHandled++;
+            if (!anchorSpec) anchorSpec = matchedSpec;
+            ranAutocompleteGate = true;
+            updateStepLog(li, 'done', 'Filled & selected autocomplete ✓');
+          } else {
+            failedCount++;
+            updateStepLog(li, 'warn', 'No autocomplete suggestions appeared');
+          }
+          break;
+        }
+
+        const li = addStepLog(q.label, value, 'running', 'Filling…');
+        statusEl.textContent = `${pageLabel}: filling ${q.label}…`;
+
+        const res = await fillMatchedField(
+          target,
+          matchedSpec,
+          q.kind,
+          value,
+          labelValue,
+          delay,
+          { fallbacks: q.fallbacks, checked: q.checked, key: q.key, city: profile.city }
+        );
+
+        if (res.ok) {
+          filledCount++;
+          if (res.method === 'radio') radioGroupsHandled++;
+          else nonRadioHandled++;
+          if (!anchorSpec) anchorSpec = matchedSpec;
+          if (q.key === 'message') messageFilledOnPage = true;
+          updateStepLog(li, 'done', `Filled & verified ✓ (${res.method})`);
+        } else {
+          failedCount++;
+          updateStepLog(li, 'warn', `Needs manual input (${res.error || 'failed'})`);
+        }
+
+        await humanPause(getFieldPauseMs(delay), 250);
+      }
+
+      return {
+        filledCount,
+        alreadyFilledCount,
+        nonRadioHandled,
+        radioGroupsHandled,
+        failedCount,
+        anchorSpec,
+        messageFilledOnPage,
+        ranAutocompleteGate
+      };
+    }
+
+    async function openManualHandoff(target, title, message, continueLabel = 'Done') {
+      const li = addStepLog(title, 'manualStep human-in-the-loop modal', 'running', 'Waiting for user…');
+      statusEl.textContent = `${title} — complete in the freedomJS modal…`;
+      const res = await frameAction(target, {
+        action: 'manualStep',
+        title,
+        message,
+        continueLabel,
+        timeoutMs: 300000
+      }, 310000);
+
+      if (res.ok && res.completed) {
+        updateStepLog(li, 'done', 'Completed by user ✓');
+        return { ok: true };
+      }
+      const reason = res.cancelled ? 'Cancelled by user' : (res.error || 'Not completed');
+      updateStepLog(li, 'warn', reason);
+      statusEl.textContent = `Manual step ended: ${reason}`;
+      return { ok: false, cancelled: Boolean(res.cancelled) };
+    }
+
+    // -------------------------------------------------------------------------
+    // Main Orchestrator: Frame Discovery -> Multi-Page Wizard Loop (Never Submits)
+    // -------------------------------------------------------------------------
+    async function runGenericAutoFill({ senator = null, senatorIdx = null, preserveLog = false } = {}) {
+      if (isRunning) return false;
+      if (!isUrlAllowed(getTargetUrl())) {
+        statusEl.textContent = 'Target URL must be on *.senate.gov.';
+        return false;
+      }
+
+      isRunning = true;
+      abortRun = false;
+      activeSenatorIdx = senatorIdx;
+      syncButtonsState();
+      if (!preserveLog) clearStepLog();
+
+      const profile = readProfile();
+      const delay = Number(speedSelect.value);
+      let totalFilled = 0;
+      let runSucceeded = false;
+
+      try {
+        addStepLog('Frame Discovery', 'LIST_FRAMES (including nested *.senate.gov iframes)', 'stage', 'Scanning subframes…');
+        const frameLi = addStepLog('Active Form Frame', getTargetHost(), 'running', 'Querying LIST_FRAMES…');
+        statusEl.textContent = 'Discovering active allowlisted iframe…';
+
+        let target = await discoverActiveFrame(15000);
+        if (!target || abortRun) {
+          updateStepLog(frameLi, 'error', abortRun ? 'Stopped' : 'No allowlisted subframe found');
+          statusEl.textContent = abortRun ? 'Stopped.' : 'No allowlisted iframe found. Is the page loaded?';
+          return false;
+        }
+        updateStepLog(frameLi, 'done', `Resolved frameId=${target.frameId} (${target.host || 'subframe'}) ✓`);
+        progressText.textContent = 'Frame ready';
+
+        await dismissWelcomeOverlay(target);
+
+        let pagesVisited = 0;
+        let manualHandoffNeeded = false;
+        let messageFilled = false;
+
+        for (let pageNum = 1; pageNum <= MAX_WIZARD_PAGES; pageNum++) {
+          if (abortRun) return false;
+          pagesVisited = pageNum;
+          const pageLabel = `Page ${pageNum}`;
+
+          addStepLog(
+            `${pageLabel} · Dataset Pass`,
+            `${DATASET.questions.length} ordered questions (detect → ambiguity → is_filled → fill)`,
+            'stage',
+            `${pageLabel} of ≤${MAX_WIZARD_PAGES}…`
+          );
+          progressText.textContent = `${pageLabel} · Filling`;
+
+          const formScope = await detectContactFormScope(target);
+          const preCountRes = await frameAction(target, {
+            action: 'exists',
+            ...(formScope ? { within: formScope } : {}),
+            selector: NON_RADIO_CONTROL_SELECTOR,
+            visible: true
+          }, 2500);
+          const prevControlCount = preCountRes.ok ? preCountRes.count : 0;
+
+          const pass = await runDatasetPagePass(target, profile, delay, formScope, pageNum);
+          totalFilled += pass.filledCount;
+          if (pass.messageFilledOnPage) messageFilled = true;
+          progressText.textContent = `${pageLabel} · ${totalFilled} filled`;
+
+          if (abortRun) return false;
+
+          let extraCheck = { hasExtra: false, reason: '' };
+          if (!pass.ranAutocompleteGate) {
+            const extraLi = addStepLog(
+              `${pageLabel} · Extra Field Check`,
+              formScope ? `within: ${formScope}` : 'frame-wide form controls',
+              'running',
+              'Counting visible controls…'
+            );
+            extraCheck = await checkExtraOrUnfilledFields(target, formScope, {
+              nonRadioHandled: pass.nonRadioHandled,
+              radioGroupsHandled: pass.radioGroupsHandled,
+              failedCount: pass.failedCount
+            });
+            if (extraCheck.hasExtra) {
+              updateStepLog(extraLi, 'warn', extraCheck.reason);
+            } else {
+              const summary = pass.alreadyFilledCount > 0
+                ? `${pass.filledCount} filled, ${pass.alreadyFilledCount} pre-filled`
+                : `${pass.filledCount} filled`;
+              updateStepLog(extraLi, 'done', `No extra/unfilled fields (${summary}) ✓`);
+            }
+          }
+
+          const cap = await runCaptchaCheck(target, `${pageLabel} · CAPTCHA Check`);
+          if (cap.aborted || abortRun) return false;
+
+          const navScope = pass.ranAutocompleteGate ? await detectContactFormScope(target) : formScope;
+
+          let nextBtn = (await findFirstButton(target, DATASET.nextButtons, navScope))
+            || (navScope ? await findFirstButton(target, DATASET.nextButtons) : null);
+          let usedGateSubmit = false;
+          let usedLandingLink = false;
+
+          if (!nextBtn && totalFilled < GATE_SUBMIT_MAX_FILLED && !messageFilled) {
+            nextBtn = await findFirstButton(target, DATASET.gateSubmitButtons, navScope);
+            if (nextBtn) usedGateSubmit = true;
+          }
+
+          if (!nextBtn && totalFilled === 0 && Array.isArray(DATASET.landingButtons)) {
+            nextBtn = await findFirstButton(target, DATASET.landingButtons);
+            if (nextBtn) usedLandingLink = true;
+          }
+
+          if (!nextBtn) {
+            addStepLog(`${pageLabel} · Wizard Check`, 'Final form page reached (never auto-submitting)', 'done', 'Stopped before Submit ✓');
+            if (extraCheck.hasExtra || (pageNum === 1 && totalFilled < 2)) {
+              manualHandoffNeeded = true;
+              const reasonText = extraCheck.hasExtra
+                ? extraCheck.reason
+                : `Only ${totalFilled} field(s) matched on Page 1`;
+              progressText.textContent = `${totalFilled} filled · Extra fields`;
+              const handoff = await openManualHandoff(
+                target,
+                'Complete Remaining Fields',
+                `Auto-filled ${totalFilled} field(s). Detected remaining fields (${reasonText}) — please complete them and review (do not submit fake test data), then click Done.`,
+                'Done'
+              );
+              if (handoff.ok) {
+                runSucceeded = true;
+                statusEl.textContent = `Done! Auto-filled ${totalFilled} field(s) + extra fields completed (not submitted).`;
+                progressText.textContent = `Done · ${totalFilled} filled`;
+              }
+            } else {
+              runSucceeded = true;
+            }
+            break;
+          }
+
+          if (pageNum >= MAX_WIZARD_PAGES) {
+            manualHandoffNeeded = true;
+            addStepLog('Wizard Page Limit', `More than ${MAX_WIZARD_PAGES} pages detected`, 'warn', 'Handing off to manualStep');
+            const handoff = await openManualHandoff(
+              target,
+              'More Pages Than Expected',
+              `Completed ${MAX_WIZARD_PAGES} pages (${totalFilled} fields filled), but another Next button is still present. Please finish remaining pages (do not submit fake test data), then click Done.`,
+              'Done'
+            );
+            if (handoff.ok) {
+              runSucceeded = true;
+              statusEl.textContent = `Done! Auto-filled ${totalFilled} field(s) across ${MAX_WIZARD_PAGES}+ pages (not submitted).`;
+              progressText.textContent = `Done · ${totalFilled} filled`;
+            }
+            break;
+          }
+
+          if (extraCheck.hasExtra && !usedLandingLink) {
+            const preNextHandoff = await openManualHandoff(
+              target,
+              `${pageLabel} · Complete Extra Fields`,
+              `Auto-filled ${pass.filledCount} field(s) on ${pageLabel}, but extra/unfilled fields were detected (${extraCheck.reason}). Please fill them before advancing, then click Done.`,
+              'Done'
+            );
+            if (!preNextHandoff.ok || abortRun) return false;
+          }
+
+          const advanceLabel = usedLandingLink
+            ? 'Opening contact form from /contact landing hub (1-hop CTA)'
+            : usedGateSubmit
+              ? `Gate Submit (${totalFilled} < ${GATE_SUBMIT_MAX_FILLED} fields filled)`
+              : 'Advancing to next form page (not final submit)';
+          const wizLi = addStepLog(`${pageLabel} · Next Page`, advanceLabel, 'running', 'Clicking Next…');
+          statusEl.textContent = `${pageLabel}: advancing to Page ${pageNum + 1}…`;
+
+          await humanPause(700, 250);
+          await frameAction(target, { action: 'scroll', ...nextBtn, block: 'center' }, 4000);
+          const clickRes = await frameAction(target, { action: 'click', ...nextBtn }, 10000);
+
+          if (!clickRes.ok) {
+            updateStepLog(wizLi, 'warn', clickRes.error || 'Could not click Next');
+            manualHandoffNeeded = true;
+            const handoff = await openManualHandoff(
+              target,
+              `Advance ${pageLabel}`,
+              `Could not click Next on ${pageLabel}. Please advance manually and click Done.`,
+              'Done'
+            );
+            if (handoff.ok) runSucceeded = true;
+            break;
+          }
+
+          updateStepLog(wizLi, 'running', `Waiting for Page ${pageNum + 1} to load…`);
+          await sleep(1500);
+
+          let wizAdvanced = false;
+          const nextDeadline = Date.now() + 16000;
+          while (Date.now() < nextDeadline && !abortRun) {
+            await sleep(600);
+            const refreshed = await discoverActiveFrame(3000);
+            if (refreshed) target = refreshed;
+
+            if (pass.anchorSpec) {
+              const anchorStill = await frameAction(target, { action: 'exists', ...pass.anchorSpec }, 2500);
+              if (anchorStill.ok && !anchorStill.exists) {
+                wizAdvanced = true;
+                break;
+              }
+            }
+
+            const nextStill = await frameAction(target, { action: 'exists', ...nextBtn }, 2500);
+            if (nextStill.ok && !nextStill.exists) {
+              wizAdvanced = true;
+              break;
+            }
+
+            const postScope = await detectContactFormScope(target);
+            const postCountRes = await frameAction(target, {
+              action: 'exists',
+              ...(postScope ? { within: postScope } : {}),
+              selector: NON_RADIO_CONTROL_SELECTOR,
+              visible: true
+            }, 2500);
+            if (postCountRes.ok && postCountRes.count > 0 && postCountRes.count !== prevControlCount) {
+              wizAdvanced = true;
+              break;
+            }
+          }
+
+          if (!wizAdvanced) {
+            updateStepLog(wizLi, 'warn', `Did not detect Page ${pageNum + 1} within 16s — handing off to manualStep`);
+            manualHandoffNeeded = true;
+            const handoff = await openManualHandoff(
+              target,
+              `Page ${pageNum} Did Not Advance`,
+              `Clicked Next on ${pageLabel}, but the page did not change (there may be a validation error or extra required field). Please review and click Done.`,
+              'Done'
+            );
+            if (handoff.ok) runSucceeded = true;
+            break;
+          }
+
+          updateStepLog(wizLi, 'done', `Advanced to Page ${pageNum + 1} ✓`);
+          await humanPause(900, 250);
+        }
+
+        if (abortRun) return false;
+
+        if (!manualHandoffNeeded) {
+          runSucceeded = true;
+          addStepLog(
+            'All Fields Complete',
+            `${totalFilled} field(s) filled across ${pagesVisited} page(s)`,
+            'done',
+            'No extra fields detected — ready for review (not auto-submitted) ✓'
+          );
+          statusEl.textContent = `Done! Auto-filled ${totalFilled} field(s) across ${pagesVisited} page(s) — no extra fields detected (not submitted).`;
+          progressText.textContent = `Done · ${totalFilled} filled`;
+        }
+
+        if (runSucceeded && senator) {
+          completedSenatorKeys.add(senatorKey(senator));
+        }
+        return runSucceeded;
+      } finally {
+        isRunning = false;
+        activeSenatorIdx = null;
+        syncButtonsState();
+      }
+    }
+
+    // Load a specific Senator's contact URL into the iframe, wait for load, then run the dataset engine.
+    async function runSenatorByIndex(idx) {
+      if (!wasConnected || isRunning) return;
+      const senators = getCurrentSenators();
+      const sen = senators[idx];
+      if (!sen || !sen.url) {
+        statusEl.textContent = 'No Senator URL found for this state.';
+        return;
+      }
+
+      isRunning = true;
+      abortRun = false;
+      activeSenatorIdx = idx;
+      syncButtonsState();
+      clearStepLog();
+
+      let loaded = false;
+      try {
+        addStepLog(
+          'Senate Target Selected',
+          `Sen. ${sen.name} (${sen.party}-${sen.state}) · ${sen.bioguideId}`,
+          'stage',
+          'Loading official *.senate.gov contact URL…'
+        );
+        const loadLi = addStepLog(
+          `Load Sen. ${sen.name}`,
+          sen.url,
+          'running',
+          'Waiting for iframe load event…'
+        );
+
+        targetUrlInput.value = sen.url;
+        senatorSelect.value = String(idx);
+        statusEl.textContent = `Loading Sen. ${sen.name} (${sen.party}-${sen.state})…`;
+
+        await new Promise(resolve => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            frame.removeEventListener('load', finish);
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(finish, 10000);
+          frame.addEventListener('load', finish, { once: true });
+          if (!loadTargetFrame()) finish();
+        });
+
+        if (abortRun) {
+          updateStepLog(loadLi, 'warn', 'Stopped while loading');
+          return;
+        }
+
+        await sleep(1400);
+        if (abortRun) {
+          updateStepLog(loadLi, 'warn', 'Stopped');
+          return;
+        }
+
+        updateStepLog(loadLi, 'done', `Loaded ${getTargetHost()} ✓`);
+        loaded = true;
+      } finally {
+        isRunning = false;
+        activeSenatorIdx = null;
+        syncButtonsState();
+      }
+
+      if (loaded && !abortRun) {
+        await runGenericAutoFill({ senator: sen, senatorIdx: idx, preserveLog: true });
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // UI Event Listeners
+    // -------------------------------------------------------------------------
+    const initialSenateState = profileInputs.state.value.trim() || 'CA';
+    statusEl.textContent = 'Loading Senate directory…';
+    loadSenateDirectory()
+      .then(() => {
+        populateStateSelect();
+        setSelectedState(initialSenateState, {
+          syncInput: true,
+          syncDropdown: true,
+          loadFrame: false
+        });
+        statusEl.textContent = `Senate directory loaded — ${Object.keys(SENATE_DIRECTORY).length} states ready.`;
+      })
+      .catch(err => {
+        statusEl.textContent = `Senate directory failed to load: ${err.message || err} — check your connection and reload.`;
+      });
+
+    stateSelect.addEventListener('change', () => {
+      setSelectedState(stateSelect.value, {
+        syncInput: true,
+        syncDropdown: false,
+        loadFrame: true
+      });
+    });
+
+    profileInputs.state.addEventListener('input', () => {
+      const code = getStateCode(profileInputs.state.value);
+      if (code.length === 2 && SENATE_DIRECTORY[code]) {
+        setSelectedState(code, {
+          syncInput: false,
+          syncDropdown: true,
+          loadFrame: true
+        });
+      }
+    });
+
+    senatorSelect.addEventListener('change', () => {
+      const val = senatorSelect.value;
+      if (val === 'custom') {
+        targetUrlInput.focus();
+        targetUrlInput.select();
+        return;
+      }
+      const idx = Number(val);
+      const sen = getCurrentSenators()[idx];
+      if (!sen) return;
+      targetUrlInput.value = sen.url;
+      if (wasConnected && !isRunning) {
+        abortRun = true;
+        clearStepLog();
+        loadTargetFrame();
+      }
+    });
+
+    targetUrlInput.addEventListener('input', () => {
+      syncSenatorSelectFromUrl(targetUrlInput.value.trim());
+    });
+
+    constituentForm.addEventListener('submit', e => {
+      e.preventDefault();
+    });
+
+    senatorBtns.forEach((btn, idx) => {
+      btn.addEventListener('click', () => {
+        runSenatorByIndex(idx);
+      });
+    });
+
+    loadUrlBtn.addEventListener('click', () => {
+      abortRun = true;
+      clearStepLog();
+      loadTargetFrame();
+    });
+
+    targetUrlInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') {
+        abortRun = true;
+        clearStepLog();
+        loadTargetFrame();
+      }
+    });
+
+    hideIframeBtn.addEventListener('click', () => {
+      setIframeHidden(!iframeHidden);
+    });
+
+    document.getElementById('connectBtn').addEventListener('click', () => {
+      window.postMessage(
+        { channel: 'FREEDOMJS_CONNECT', token: secret, allowlist: REQUESTED_ALLOWLIST },
+        window.location.origin
+      );
+      statusEl.textContent = 'Requested freedomJS connection — approve *.senate.gov in popup';
+    });
+
+    runBtn.addEventListener('click', () => {
+      const idxVal = senatorSelect.value;
+      const idx = idxVal === 'custom' ? null : Number(idxVal);
+      const sen = idx !== null ? getCurrentSenators()[idx] || null : null;
+      runGenericAutoFill({ senator: sen, senatorIdx: idx, preserveLog: false });
+    });
+
+    manualBtn.addEventListener('click', async () => {
+      statusEl.textContent = 'Opening manualStep modal…';
+      const target = activeFrameTarget || { host: getTargetHost() };
+      const res = await frameAction(target, {
+        action: 'manualStep',
+        title: 'Review & Complete Remaining Fields',
+        message: 'Interact with the live form below (works even in Headless mode!) and click Done when ready.',
+        continueLabel: 'Done',
+        timeoutMs: 300000
+      }, 310000);
+      statusEl.textContent = res.ok && res.completed
+        ? 'Manual step completed ✓'
+        : (res.cancelled ? 'Manual step cancelled.' : `Manual step error: ${res.error || 'failed'}`);
+    });
+
+    stopBtn.addEventListener('click', () => {
+      abortRun = true;
+      statusEl.textContent = 'Stopping…';
+    });
+
+    document.getElementById('reloadFrameBtn').addEventListener('click', () => {
+      abortRun = true;
+      clearStepLog();
+      loadTargetFrame();
+    });
+
+    setTimeout(checkConnection, 400);
+  </script>
+</body>
+</html>
